@@ -4,16 +4,16 @@
 > tests and documentation are all satisfactory. Status markers:
 > `[ ]` not started · `[~]` in progress · `[!]` blocked · `[x]` done.
 
-Last updated: 2026-12-05 (M1)
+Last updated: 2026-12-05 (M2)
 
 ## Current status
 
 | | |
 |---|---|
 | Project stage | Building the MVP |
-| Current milestone | M1 (agent and metrics ingestion): merged to `main` |
-| Overall status | Linux agent reports host metrics end to end into ClickHouse; M1 merged to `main` (PR #5); ADR-013, ADR-014 and ADR-015 accepted |
-| Code written | Go agent (`src/agent`), ASP.NET Core server (`src/server`), tests (`tests/server`, Go tests next to code), Compose stack, server image, CI |
+| Current milestone | M2 (dashboard and query API): built and verified, pull request in review |
+| Overall status | Agent to dashboard works end to end: hosts overview and host dashboards over the real pipeline; no login yet; ADR-013 to ADR-015 accepted |
+| Code written | Go agent (`src/agent`), ASP.NET Core server (`src/server`) with Query module, React dashboard (`src/web`), tests (`tests/server`, Go and web tests next to code, Playwright in `src/web/e2e`), Compose stack, server image with UI, CI |
 | Published | <https://github.com/Somama12/hostlight> (public since 2026-12-05) |
 
 ### Decisions (approved by the maintainer, 2026-12-05)
@@ -47,6 +47,11 @@ Last updated: 2026-12-05 (M1)
 3. **Maintainer's Mac toolchain** not inspected (no folder connected).
 4. **Docker image builds in the cloud workspace** need the workspace proxy CA
    injected locally (not committed); GitHub runners build the Dockerfile as is.
+5. **No authentication on the dashboard and query API** (M2 shipped without
+   it; documented in the README security note). Recommended next milestone.
+6. **Repository visibility:** the maintainer asked on 2026-12-05 to keep the
+   repository private, but it has been public since 2026-12-05 by an earlier
+   approval. Not changed; awaiting the maintainer's decision.
 
 ## M0 - Project foundation
 
@@ -154,15 +159,78 @@ All results below are from runs on 2026-12-05 in the cloud workspace (Ubuntu
 - [ ] Agent packages (.deb, .rpm) and install script - M5 as planned
 - [ ] Agent tested on a second distribution and on arm64 hardware (arm64 is only cross-compiled)
 
-## M2 - Monitoring UI
+## M2 - Dashboard and query API
 
-- [ ] Web app skeleton with design tokens from `theme.md`
-- [ ] Authentication (local accounts, sessions, roles) and first-admin setup
-- [ ] Host inventory list with status
-- [ ] Host detail page with automatic dashboards
-- [ ] Time-series query API with rollups and result caps
-- [ ] Time-range picker and refresh interval
-- [ ] Playwright end-to-end tests for the main flows
+Status: built and verified in the cloud workspace, pull request open, not merged.
+All results from runs on 2026-12-05 in the cloud workspace (Ubuntu 24.04,
+4 vCPU, 15.7 GiB) unless stated.
+
+- [x] ADR-013, ADR-014, ADR-015 reviewed against the code and accepted
+      (dated 2026-12-04 as the maintainer asked); two gaps fixed first (see
+      Decisions above)
+- [x] Query module (`Hostlight.Query`): `GET /api/v1/hosts` (status, last seen,
+      latest values, keyset pagination), `/hosts/{id}`, `/hosts/{id}/metrics`,
+      `/hosts/{id}/timeseries` (range presets or from/to, auto or explicit step,
+      group_by, avg/min/max/last, counter rates with resets and gaps handled)
+  - Limits: 5 metrics, 3 group-by labels, 500 series, 50 lines, 1500 points,
+    15 days; ClickHouse reads are read-only with a 15 s timeout.
+  - Degraded modes: ClickHouse down gives inventory with a warning and 503 for
+    charts; PostgreSQL down gives 503 (about 4 s). Both recover by themselves.
+- [x] Web app skeleton with design tokens from `theme.md` (React 19, Vite 8,
+      TanStack Query and Router, uPlot, Lucide, self-hosted fonts)
+- [x] Host inventory list with status, last seen, CPU, memory, fullest disk,
+      load, uptime; filter; status counts; paging; empty state with install
+      steps; metrics-unavailable banner
+- [x] Host detail page: inventory header, host picker, 6 stat tiles, charts for
+      CPU by mode, load, memory, swap (or "no swap"), disk throughput and
+      operations, network traffic and packets, file system usage, file
+      systems table
+- [x] Time-range picker (15m, 1h, 6h, 24h, 7d) and refresh interval (off to 5m,
+      default 30 s), both in the URL
+- [x] Loading, empty, no-data and error states (page and per panel, with
+      correlation id and retry)
+- [x] Chart palette validated for color-vision deficiencies and replaced (theme.md 2.3)
+- [x] Server serves the SPA (cache headers, client-route fallback, `/api` 404s);
+      server image builds the UI (197 MB)
+- [x] Tests
+  - Server unit tests: 60 pass (40 new for the Query module and ingestion).
+  - Server integration tests (real PostgreSQL 18 and ClickHouse 26.8): 41 pass
+    (24 new: query correctness with data sent through OTLP, counter rates,
+    gaps, host isolation, agent-id spoofing, pagination, invalid requests,
+    ClickHouse and PostgreSQL down, SPA serving).
+  - Web unit tests (Vitest): 21 pass. ESLint and `tsc` clean.
+  - Go agent tests pass unchanged.
+  - Playwright: 9 tests in `scripts/e2e.sh` (empty install, overview, host page
+    with every chart, all 5 time ranges, host picker and shared URLs, auto
+    refresh, unknown host, phone layout, ClickHouse down).
+- [x] End to end from a clean environment (no `.env`, no image, no volumes):
+      `scripts/e2e.sh 60` passed. Stack built and started, empty dashboard
+      checked, agent enrolled on the workspace host, 36 metric names stored, 0
+      duplicate samples, 0 series with unstable identity labels, API answered
+      for all 5 ranges, all browser tests passed, ClickHouse and PostgreSQL
+      outages handled and recovered, agent shut down cleanly.
+- [x] Bug found by the e2e run and fixed: a host enrolled minutes earlier
+      showed no network or disk rates at 6h and longer ranges (one bucket, no
+      previous bucket to compute a rate from). Rates now fall back to the
+      samples inside the bucket.
+- [x] Query performance with 64 million synthetic samples (10 hosts x 7 days at
+      15 s, inserted directly into ClickHouse for the benchmark only, never
+      shown as product data): 7-day panel at most 153 ms, whole 7-day host page
+      0.83 s, 24 h panel at most 48 ms; host list 56 ms. All containers pinned
+      to 2 CPUs with 5 clients reloading 7-day dashboards nonstop: 34 queries/s,
+      p95 0.47 s per panel.
+- [x] Resources: idle with one agent, server 154 MiB, ClickHouse 105 MiB,
+      PostgreSQL 24 to 51 MiB, agent 14.3 MiB. Under the nonstop 10-client
+      load, ClickHouse hit its 2-CPU limit at 330 MiB; server 154 MiB.
+- [~] CI on GitHub for this pull request: see the pull request
+- [ ] Authentication (local accounts, sessions, roles) and first-admin setup:
+      moved to the next milestone
+- [ ] 1-minute and 1-hour rollups: deferred, raw reads are fast enough at the
+      measured scale (system-design.md 4.3)
+- [ ] OpenAPI document for the REST API
+- [ ] Run on an actual 2 vCPU / 4 GB VM and the 7-day stability run
+- [ ] Ingest keys for OTel SDKs and Collectors (carried over from M1)
+- [ ] Dashboard verified on Safari and Firefox (only Chromium tested)
 
 ## M3 - Log management
 
@@ -215,3 +283,4 @@ All results below are from runs on 2026-12-05 in the cloud workspace (Ubuntu
   solution skeleton, which M1 will create.
 - 2026-12-05: M1 implemented: agent, enrollment, OTLP ingestion, ClickHouse storage, e2e and CI.
 - 2026-12-05: M1 merged to `main` (PR #5); Dependabot Actions bumps merged (PRs #1-#3).
+- 2026-12-05: ADR-013 to ADR-015 accepted; M2 dashboard and query API built and verified.

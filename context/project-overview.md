@@ -3,7 +3,7 @@
 > WHAT we are building and WHY. For HOW, see `system-design.md`. For status,
 > see `progress-track.md`.
 
-Last updated: 2026-12-05 · Stage: M1 (agent and metrics ingestion merged to `main`)
+Last updated: 2026-12-05 · Stage: M2 (dashboard and query API, in review)
 
 ## Product name
 
@@ -76,14 +76,15 @@ telemetry on their own infrastructure.
 
 ## Core features (MVP)
 
-Status as of M1: the agent with token enrollment and metrics ingestion and
-storage are built and tested end to end; querying, charts and everything below
-them are not built yet.
+Status as of M2: the agent with token enrollment, metrics ingestion and
+storage, the query API and the host dashboards are built and tested end to end.
+User accounts, logs and alerts are not built yet.
 
 * Linux host agent with one-command enrollment (agent and enrollment built; a
   one-command install script comes with packaging in M5).
-* Host inventory and per-host dashboards that appear automatically.
-* Metrics ingestion over OTLP, storage, querying and charts with time ranges.
+* Host inventory and per-host dashboards that appear automatically (built in M2).
+* Metrics ingestion over OTLP, storage, querying and charts with time ranges
+  (built in M1 and M2).
 * Centralized logs with search and filters.
 * Threshold and absence alerts with notifications, recovery messages and history.
 * Local user accounts with admin/editor/viewer roles.
@@ -164,10 +165,9 @@ hostlight/
 ├── src/
 │   ├── server/         # .NET solution (modules listed in system-design.md)      [exists]
 │   ├── agent/          # Go module                                              [exists]
-│   └── web/            # React SPA                                              (M2)
+│   └── web/            # React SPA; Vitest tests in src/, Playwright tests in e2e/ [exists]
 ├── tests/
 │   ├── server/         # .NET unit and integration test projects                [exists]
-│   ├── e2e/            # Playwright                                             (M2)
 │   └── load/           # k6 and OTLP load generators                            (open M1 item)
 ├── deploy/
 │   ├── compose/        # compose.yaml (full stack), compose.dev.yaml (databases) [exists]
@@ -179,8 +179,9 @@ hostlight/
 
 Changes from the original proposal: `src/backend|frontend|collector` are named
 `server|web|agent` to match what they are. Go and frontend unit tests live next
-to their code (language convention); `tests/` holds .NET test projects,
-end-to-end and load tests. `infrastructure/` is named `deploy/` because it holds
+to their code (language convention), and the Playwright tests live in
+`src/web/e2e/` so they share the web app's dependencies; `tests/` holds .NET
+test projects and (later) load tests. `infrastructure/` is named `deploy/` because it holds
 user-facing deployment artifacts, not our own infrastructure. Folders are created
 only when they get real content.
 
@@ -202,11 +203,14 @@ true to the code.
 
 ## Current development stage
 
-**M1, agent and metrics ingestion: merged to `main`.** The Go agent
-collects CPU, memory, swap, load, filesystem, disk, network, uptime and its own
-health on Linux, enrolls with a one-time token, and sends OTLP to the ASP.NET
-Core server, which authenticates it, validates the data and stores it in
-ClickHouse; the host inventory lives in PostgreSQL. Verified with unit,
-integration (real databases) and end-to-end tests on a real Linux host. There
-is no UI or query API yet (M2). The GitHub repository `somama12/hostlight` is public.
+**M2, dashboard and query API: built and verified, pull request in review.**
+On top of M1 (Go agent, enrollment, OTLP ingestion into ClickHouse, inventory in
+PostgreSQL), the server now has a Query module with host and time-series
+endpoints, and serves a React dashboard: a hosts overview with status and last
+seen, and a host page with CPU, load, memory, swap, disk, file system and
+network charts for 15 minutes to 7 days with automatic refresh. Verified on a
+clean Compose stack with the real agent, in a browser, including ClickHouse and
+PostgreSQL outages. There is no login yet, so the dashboard must stay on a
+private network; user accounts are the recommended next milestone. ADR-013 to
+ADR-015 are accepted. The GitHub repository `somama12/hostlight` is public.
 See `progress-track.md` for details and open items.

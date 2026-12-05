@@ -126,7 +126,8 @@ curl -fsS "${base}/api/v1/hosts/${agent_id}/timeseries?metric=system.cpu.utiliza
 
 echo "==> Failure: PostgreSQL stopped"
 dc stop postgres >/dev/null
-read -r code secs < <(curl -s -o /dev/null -w '%{http_code} %{time_total}' --max-time 90 "${base}/api/v1/hosts")
+out="$(curl -s -o /dev/null -w '%{http_code} %{time_total}' --max-time 90 "${base}/api/v1/hosts" || true)"
+code="${out%% *}"; secs="${out##* }"
 echo "host list while PostgreSQL is down: HTTP ${code} after ${secs}s"
 [[ "${code}" == "503" ]] || { echo "expected 503"; exit 1; }
 dc start postgres >/dev/null

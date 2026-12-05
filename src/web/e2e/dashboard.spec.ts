@@ -55,13 +55,20 @@ test('the host page shows stats and draws every chart from the API', async ({ pa
 
 test('every time range queries the API and renders', async ({ page }) => {
   await openHost(page);
+  // 1h is the default and already loaded; it is checked last, from the cache.
   for (const range of ['15m', '6h', '24h', '7d', '1h']) {
-    const response = page.waitForResponse((r) => r.url().includes('/timeseries?') && r.url().includes(`range=${range}&`));
-    await page.getByRole('group', { name: 'Time range' }).getByRole('button', { name: range, exact: true }).click();
-    const r = await response;
-    expect(r.status(), range).toBe(200);
-    const body = await r.json();
-    expect(body.timestamps.length, range).toBeGreaterThan(10);
+    const button = page.getByRole('group', { name: 'Time range' }).getByRole('button', { name: range, exact: true });
+    if (range === '1h') {
+      await button.click();
+    } else {
+      const response = page.waitForResponse((r) => r.url().includes('/timeseries?') && r.url().includes(`range=${range}&`));
+      await button.click();
+      const r = await response;
+      expect(r.status(), range).toBe(200);
+      const body = await r.json();
+      expect(body.timestamps.length, range).toBeGreaterThan(10);
+    }
+    await expect(button).toHaveAttribute('aria-pressed', 'true');
     await expect(page).toHaveURL(new RegExp(`range=${range}`));
     await expect(page.getByTestId('panel-cpu-usage').locator('canvas').first()).toBeVisible();
     await expect(page.getByRole('alert')).toHaveCount(0);
