@@ -85,7 +85,7 @@ jobs:
         working-directory: src/agent
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: src/agent/go.mod
           cache-dependency-path: src/agent/go.sum
@@ -154,7 +154,7 @@ jobs:
     needs: [agent, server, web]
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: src/agent/go.mod
           cache-dependency-path: src/agent/go.sum
