@@ -11,6 +11,7 @@
     <ProjectReference Include="..\Hostlight.Ingestion\Hostlight.Ingestion.csproj" />
     <ProjectReference Include="..\Hostlight.Storage.ClickHouse\Hostlight.Storage.ClickHouse.csproj" />
     <ProjectReference Include="..\Hostlight.Storage.Postgres\Hostlight.Storage.Postgres.csproj" />
+    <ProjectReference Include="..\Hostlight.Query\Hostlight.Query.csproj" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Hostlight.UnitTests" />

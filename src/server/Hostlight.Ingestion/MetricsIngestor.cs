@@ -22,7 +22,8 @@ public sealed class MetricsIngestor(IMetricWriter writer, IOptions<IngestionOpti
     public async Task<IngestResult> IngestAsync(IngestPrincipal principal, ExportMetricsServiceRequest request, string dedupToken, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(principal);
-        var result = OtlpMetricsConverter.Convert(request, principal.TenantId, time.GetUtcNow(), options.Value);
+        var result = OtlpMetricsConverter.Convert(request, principal.TenantId, time.GetUtcNow(), options.Value,
+            principal.AgentId.ToString());
         if (result.Rejected > 0)
         {
             metrics.Rejected.Add(result.Rejected);

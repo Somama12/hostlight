@@ -1,7 +1,8 @@
 # Deployment
 
-> Pre-alpha. This works end to end for host metrics, but there is no UI yet and
-> no released images. Do not run it in production.
+> Pre-alpha. Host metrics and the dashboard work end to end, but there is no
+> login yet and no released images or agent packages. Do not expose it to the
+> internet; see the security note in the README.
 
 ## Server stack (Docker Compose)
 
@@ -11,7 +12,7 @@ docker compose -f deploy/compose/compose.yaml up -d --build --wait
 docker compose -f deploy/compose/compose.yaml exec server /app/hostlight-server enrollment-token create --ttl 24h --max-uses 10
 ```
 
-The server listens on 8080 (API and OTLP/HTTP), 4318 (OTLP/HTTP) and 4317
+Open <http://127.0.0.1:8080> for the dashboard. The server listens on 8080 (web UI, API and OTLP/HTTP), 4318 (OTLP/HTTP) and 4317
 (OTLP/gRPC), bound to 127.0.0.1 unless `HOSTLIGHT_BIND` is set. Put a TLS
 reverse proxy in front of it before agents on other machines connect; the agent
 refuses plain `http://` unless `insecure: true` is set.

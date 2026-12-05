@@ -3,13 +3,14 @@
 > Authoritative technical architecture for Hostlight. The architecture and
 > ADR-001 to ADR-012 were **accepted** by the maintainer on 2026-12-05. An accepted
 > decision may only change through a new ADR that supersedes it, with the
-> maintainer's approval. ADR-013 to ADR-015 are **proposed** (implementation-level
-> choices made during M1, awaiting review).
+> maintainer's approval. ADR-013 to ADR-015 (implementation-level choices made
+> during M1) were reviewed against the code and accepted on 2026-12-04.
 >
-> Implemented so far (M1): the Linux agent, agent enrollment, OTLP metrics
-> ingestion and ClickHouse storage. Sections marked *(planned)* are not built yet.
+> Implemented so far: the Linux agent, agent enrollment, OTLP metrics ingestion
+> and ClickHouse storage (M1); the Query module, host and time-series API and the
+> web dashboard (M2). Sections marked *(planned)* are not built yet.
 
-Last updated: 2026-12-05 · Stage: M1 (agent and metrics ingestion merged to `main`)
+Last updated: 2026-12-05 · Stage: M2 (dashboard and query API, in review)
 
 ---
 
@@ -68,10 +69,10 @@ the option of splitting ingestion into its own service later (see ADR-001).
 | Module | Responsibility |
 |---|---|
 | **Ingestion** | OTLP receivers (gRPC on 4317, HTTP/protobuf and HTTP/JSON on 4318). Authenticates agent/ingest keys, validates and normalizes payloads, enforces size and cardinality limits, writes to ClickHouse. |
-| **Query** | REST API for time-series, log search and (later) trace queries. Translates a constrained query model into parameterized ClickHouse SQL. Never accepts raw SQL from clients. |
+| **Query** | REST API for host inventory views and time series [built, M2]; log search and trace queries later. Translates a constrained query model into parameterized ClickHouse SQL. Never accepts raw SQL from clients. Reads the inventory only through `IHostInventory` (implemented by the control plane). |
 | **Control plane** | Users, sessions, API keys, agent enrollment and inventory, environments, dashboards, notification channels. Persists in PostgreSQL. |
 | **Alerting** | Rule evaluation loop, alert state machine, deduplication, notification dispatch with retries. |
-| **Web host** | Serves the compiled React SPA as static files, plus health and readiness endpoints. |
+| **Web host** | Serves the compiled React SPA as static files [built, M2], plus health and readiness endpoints. |
 | **Self-telemetry** | Emits the server's own metrics, traces and logs through the OTel .NET SDK. |
 
 Solution layout (`src/server/Hostlight.slnx`; tests in `tests/server/`):
@@ -80,7 +81,7 @@ Solution layout (`src/server/Hostlight.slnx`; tests in `tests/server/`):
 src/server/
   Hostlight.Server/              # host: composition root, config, CLI, health checks      [built]
   Hostlight.Ingestion/           # OTLP receivers (HTTP + gRPC), validation, limits        [built]
-  Hostlight.Query/               # query model -> ClickHouse SQL                           (planned, M2)
+  Hostlight.Query/               # host and time-series API, query model -> ClickHouse SQL [built]
   Hostlight.ControlPlane/        # agents and enrollment [built]; users, dashboards        (planned, M2)
   Hostlight.Alerting/            # evaluator, state machine, notifiers                     (planned, M4)
   Hostlight.Storage.ClickHouse/  # schema migrations, RowBinary writer                     [built]
@@ -130,11 +131,25 @@ with user authentication in M2.
   `deploy/packaging/agent/`.
 * Later (M3): tails log files and journald and ships logs over the same channel.
 
-### 3.3 Web UI (React + TypeScript + Vite SPA)
+### 3.3 Web UI (React + TypeScript + Vite SPA) [built, M2]
 
-Built at image build time and served by the server. No Node.js process at
-runtime. Uses the design tokens in `theme.md`. Charts use uPlot (MIT) for
-time series (see ADR-005).
+`src/web/`. Built in a Node stage of `server.Dockerfile` and copied to the
+server's `wwwroot`; no Node.js process at runtime. React 19, TypeScript
+(strict), TanStack Query (polling, previous data kept while refreshing) and
+TanStack Router (time range and refresh interval in the URL), uPlot for time
+series wrapped in `TimeSeriesChart`, Lucide icons, Inter and JetBrains Mono
+self-hosted through Fontsource. Design tokens in `src/styles/tokens.css` mirror
+`theme.md`. Radix UI (ADR-005) is not used yet because the current controls are
+native buttons and selects; it comes in with the first menu, popover or modal.
+
+* Routes: `/hosts` (overview), `/hosts/{id}` (host dashboard), `/` redirects.
+* The server serves files from `wwwroot`, answers unknown non-file GET paths
+  with `index.html` (client routing), keeps unknown `/api` and `/v1` paths as
+  404, caches `/assets/*` (content-hashed) for a year and never caches
+  `index.html`.
+* Tests: Vitest + Testing Library next to the code (formatting, series and
+  color assignment, API client, page states with a mocked `fetch`); Playwright
+  tests in `src/web/e2e/` run against a real stack from `scripts/e2e.sh`.
 
 ### 3.4 Storage
 
@@ -216,10 +231,41 @@ Decisions inside this flow:
 ### 4.3 Query flow
 
 UI requests go to `/api/v1/...`. The Query module builds parameterized SQL from
-a typed query model (metric, filters, group-by, aggregation, step, time range).
-For ranges longer than 6 h, queries read from 1-minute rollups; beyond 7 days,
-from 1-hour rollups (materialized views). Results are capped (max series per
-query, max points per series) with a clear error when exceeded.
+a typed query model (metrics, host, group-by, aggregation, step, time range).
+As built in M2:
+
+1. Resolve the window: a `range` preset or `from`/`to`; the step is the
+   smallest of 30 s, 1, 2, 5, 10, 15, 30 min, 1, 2, 3, 6, 12, 24 h that gives
+   about 240 points (at least 30 s, so 15 s agent samples never leave
+   alternate buckets empty). Max range 15 days (raw retention), max 1500
+   points.
+2. Find the host's series in `metric_series` by metric name and the
+   `hostlight.agent.id` label (which ingestion stamps from the authenticated
+   agent, ADR-015). Cap: 500 series.
+3. Read per-series buckets from `metric_samples` (avg, min, max, sum, first and
+   last value with their timestamps), filtered by tenant, metric names, series
+   ids and time, matching the table's sort key.
+4. In .NET (`SeriesMath`, pure and unit-tested): align to the grid with `null`
+   for missing buckets; gauges use the chosen aggregation; cumulative counters
+   become per-second rates from the previous bucket's last sample, or from
+   samples inside the bucket when there is no adjacent bucket; resets count as
+   growth from zero; nothing is interpolated across gaps. Group by the
+   requested labels (gauges averaged, sums and rates added). Cap: 50 lines.
+5. Every ClickHouse read runs with `readonly=2`, `max_execution_time=15` and
+   `max_result_rows=500000`.
+
+Latest values for the host list and stat tiles come from one query per page:
+`argMax(value, ts)` per series over the last 15 minutes, joined to series
+labels. Host status: online if a sample arrived within 2 minutes; stale if
+older samples or a live heartbeat exist; pending if never heard from; offline
+otherwise; when ClickHouse is down the heartbeat (every 60 s) decides.
+
+*Deferred:* the planned 1-minute and 1-hour rollups. Measured on 2026-12-05
+with 64 million synthetic samples (10 hosts x 158 series x 7 days at 15 s),
+raw reads answer a 7-day host panel in at most 153 ms and the whole 7-day host
+page (9 queries) in 0.83 s sequentially; with every container pinned to 2 CPUs
+and 5 clients reloading 7-day dashboards nonstop, p95 per panel was 0.47 s.
+Rollups come back when ranges beyond 15 days or larger fleets need them.
 
 ### 4.4 Logs (M3) and traces (M6)
 
@@ -233,16 +279,18 @@ logic as metrics.
 |---|---|---|---|
 | Telemetry ingest | OTLP gRPC :4317, OTLP HTTP `/v1/metrics` on :4318 and :8080 | Agent key [built]; ingest keys for SDKs (planned, M2) | Standard OTLP so any SDK/Collector works. Protobuf or JSON, gzip or identity. Retryable failures: HTTP 503 + `Retry-After`, gRPC `UNAVAILABLE` |
 | Agent control | REST `POST /api/v1/agents/enroll`, `POST /api/v1/agents/heartbeat` | Enrollment token, then agent key | JSON in snake_case. Enroll is rate limited to 30 requests/min per client IP. Errors are RFC 9457 problem details |
-| UI and automation | REST `/api/v1/...` JSON | Session cookie (UI) or API key (automation) | Versioned, OpenAPI document generated from code |
+| UI and automation | REST `/api/v1/...` JSON. Built (M2): `GET /api/v1/hosts`, `/hosts/{id}`, `/hosts/{id}/metrics`, `/hosts/{id}/timeseries` (see `docs/api/`) | None yet; session cookie (UI) or API key (automation) planned for the next milestone | Versioned; OpenAPI document generated from code (planned) |
 | Health | `/healthz` (liveness), `/readyz` (readiness: PG + CH reachable, migrations applied) | None, no sensitive data | |
 | Self-metrics | `/metrics` Prometheus format | Disabled by default or bound to an internal port | |
 
 Real-time UI updates: dashboards poll on the selected refresh interval
-(default 30 s) in the MVP. SignalR is reserved for live log tail (M3+) where
+(off, 10 s, 30 s, 1 min, 5 min; default 30 s), as built in M2. SignalR is reserved for live log tail (M3+) where
 push actually matters (ADR-007).
 
-Conventions: cursor-based pagination, RFC 9457 problem details for errors,
-ISO-8601 UTC timestamps, idempotency keys on mutating endpoints that can be
+Conventions: cursor-based pagination (the host list uses an opaque keyset
+cursor on host name and id), RFC 9457 problem details for errors with a
+`trace_id`, ISO-8601 UTC timestamps (chart timestamps are Unix seconds arrays
+for compactness), idempotency keys on mutating endpoints that can be
 retried by automation.
 
 ## 6. Data models
@@ -422,7 +470,7 @@ flowchart TB
 |---|---|---|---|
 | ClickHouse | 1.5 GB | 2 | 241 MiB |
 | PostgreSQL | 512 MB | 1 | 43 MiB |
-| hostlight-server | 768 MB | 2 | ~100 MiB (one agent reporting, 2026-12-05) |
+| hostlight-server | 768 MB | 2 | ~100 MiB (one agent, M1); 153 to 158 MiB with the UI and query API (M2) |
 | OS, Docker, headroom | ~1.2 GB | | |
 
 ClickHouse defaults assume a large dedicated server, so the stack ships
@@ -434,8 +482,17 @@ sorts. One trap found while validating: shrinking the merge pool below the
 start, so those settings are lowered together. Idle figures above are not a
 substitute for the M1 load test (still open).
 
-Server image: `deploy/docker/server.Dockerfile`, chiseled Ubuntu runtime
-(no shell, non-root uid 1654), about 194 MB uncompressed, built-in
+M2 measurements (2026-12-05, cloud workspace, 4 vCPU host, Compose limits as
+above): idle with one agent and the dashboard open, server 154 MiB, ClickHouse
+106 to 315 MiB (higher after the 64-million-sample benchmark), PostgreSQL 36 to
+51 MiB, together under 0.6 GiB of the 4 GiB budget. Under a nonstop load of 10
+clients reloading 7-day dashboards, ClickHouse used its full 2-CPU limit at
+330 MiB and the server 15 to 38 % CPU at 154 MiB. This was not run on an actual
+2 vCPU / 4 GB VM; the 7-day stability run is still open.
+
+Server image: `deploy/docker/server.Dockerfile`, Node build stage for the web
+UI, chiseled Ubuntu runtime (no shell, non-root uid 1654), about 197 MB
+uncompressed, built-in
 `healthcheck` command. Full stack: `deploy/compose/compose.yaml` (server with
 read-only root filesystem and `no-new-privileges`).
 
@@ -459,6 +516,12 @@ read-only root filesystem and `no-new-privileges`).
   SSRF via webhooks (block private ranges by default, configurable allowlist),
   secret leakage (no secrets in logs; notification channel secrets encrypted with
   ASP.NET Core Data Protection keys stored in a mounted volume).
+* As built in M2: the dashboard and query API have **no authentication**.
+  Ports bind to 127.0.0.1 by default and the README tells operators to expose
+  only `/v1/metrics` and `/api/v1/agents/` through a TLS proxy until user
+  accounts exist (next milestone). Query endpoints accept no SQL; names in
+  query parameters are restricted to `[A-Za-z0-9_.-:/]`, and all values are
+  ClickHouse server-side parameters.
 * Supply chain: Dependabot, `dotnet list package --vulnerable`, `govulncheck`,
   `npm audit`, secret scanning in CI, signed release artifacts (M7).
 
@@ -472,7 +535,7 @@ OTLP). None are verified yet.
 | Hosts reporting at 15 s with ~60 series each | ≥ 500 |
 | Sustained metric samples ingested | ≥ 50,000 /s |
 | Log records ingested (M3) | ≥ 10,000 /s |
-| p95 query latency, 24 h range, one host chart | < 300 ms |
+| p95 query latency, 24 h range, one host chart | < 300 ms (single client: at most 48 ms on 64 M samples, 2026-12-05; see 4.3) |
 | Agent CPU on idle host | < 1 % of one core (measured 0.06 % on a 4 vCPU VM, 10 s interval, 2026-12-05) |
 | Agent RSS | < 40 MB (measured 14.6 MiB peak, same run) |
 | Full stack on 2 vCPU / 4 GB, 20 hosts | runs stably 7 days |
@@ -486,8 +549,8 @@ ClickHouse replication/sharding.
 
 | Failure | Behavior |
 |---|---|
-| ClickHouse down | Ingest returns 503 + `Retry-After` (5 to 15 s); agents buffer; `/readyz` returns 503; UI degraded banner (planned). Verified 2026-12-05: ClickHouse stopped for ~50 s while an agent reported every 10 s; after restart every interval was present, no duplicates, the agent's `export.failures` counter showed 6 retried attempts. Also an integration test. |
-| PostgreSQL down | Ingest continues for cached keys up to cache TTL, then 503; UI login fails cleanly; alerting pauses and records the gap. |
+| ClickHouse down | Ingest returns 503 + `Retry-After` (5 to 15 s); agents buffer; `/readyz` returns 503. Query API (M2): host list and detail answer from the inventory with `metrics_available: false` and a warning, which the UI shows as a banner; chart queries answer 503 + `Retry-After: 10` and each panel shows the error with a retry button; both recover without a restart (e2e and integration tests). Verified 2026-12-05: ClickHouse stopped for ~50 s while an agent reported every 10 s; after restart every interval was present, no duplicates, the agent's `export.failures` counter showed 6 retried attempts. Also an integration test. |
+| PostgreSQL down | Ingest continues for cached keys up to cache TTL, then 503; host endpoints answer 503 (about 4 s in the e2e run) and the UI shows the error with a retry; UI login fails cleanly (planned); alerting pauses and records the gap. |
 | Server restart | No telemetry lost (ack-after-write); alert state resumes from PostgreSQL; outbox resumes dispatch. |
 | Network partition agent to server | Agent buffers up to its bound, then drops oldest and reports the count. |
 | Notification target down | Retries with backoff; dead letter visible in UI. |
@@ -657,7 +720,7 @@ ClickHouse replication/sharding.
 
 ### ADR-013: Linux collectors read /proc and /sys directly
 
-* **Status:** Proposed (2026-12-05), refines ADR-002. Awaiting maintainer review.
+* **Status:** Accepted (2026-12-04), refines ADR-002. Proposed 2026-12-05 during M1.
 * **Context:** ADR-002 planned `gopsutil` "where it is accurate and `/proc`
   directly where it is not". For the metrics in M1, every value comes from a
   handful of well-documented files (`/proc/stat`, `meminfo`, `loadavg`, `uptime`,
@@ -670,10 +733,16 @@ ClickHouse replication/sharding.
   `gopkg.in/yaml.v3`); exact control over definitions (for example memory
   "used" follows the OpenTelemetry hostmetrics receiver). We own parser
   correctness, so fixtures must grow when we meet unusual kernels.
+* **Verification (M2 review):** `go list -deps ./cmd/hostlight-agent` shows no
+  `gopsutil`; collectors read `/proc/stat`, `meminfo`, `loadavg`, `uptime`,
+  `diskstats`, `net/dev`, `/proc/1/mounts`, `/sys/block` and `statfs(2)` under a
+  configurable root, with fixture tests in `internal/procfs/testdata`. One
+  discrepancy fixed: `go.mod` marked `gopkg.in/yaml.v3` as `// indirect` although
+  the config package imports it directly (`go mod tidy`).
 
 ### ADR-014: ClickHouse over its HTTP interface with RowBinary, no driver
 
-* **Status:** Proposed (2026-12-05). Awaiting maintainer review.
+* **Status:** Accepted (2026-12-04). Proposed 2026-12-05 during M1.
 * **Context:** The server needs inserts with per-request settings
   (`async_insert`, `wait_for_async_insert`, `async_insert_deduplicate`,
   `insert_deduplication_token`) and a few DDL statements.
@@ -686,10 +755,17 @@ ClickHouse replication/sharding.
   the RowBinary encoder is covered by golden-byte unit tests and real-database
   integration tests. Revisit when the Query module (M2) needs typed result
   streaming at volume.
+* **Verification (M2 review):** the solution references no ClickHouse driver
+  package (`Directory.Packages.props`); `ClickHouseClient` posts RowBinary with
+  the insert settings above and sends credentials only in headers. The M2 Query
+  module reads results as `JSONCompactEachRow` through the same client with
+  `{name:Type}` parameters and per-query limits (`max_execution_time`,
+  `max_result_rows`, `readonly`). Result sets are capped (section 4.3), so the
+  "typed streaming at volume" trigger for revisiting has not been reached.
 
 ### ADR-015: Series identity uses only stable resource attributes
 
-* **Status:** Proposed (2026-12-05). Awaiting maintainer review.
+* **Status:** Accepted (2026-12-04). Proposed 2026-12-05 during M1.
 * **Context:** Every distinct label set is a separate series. OS release, kernel
   version and agent version change on upgrades and would split every host's
   series.
@@ -699,3 +775,14 @@ ClickHouse replication/sharding.
   from other OTLP senders, as the specification expects.
 * **Consequences:** Charts stay continuous across upgrades. Host details for
   display come from the inventory (joined by `host.id` / agent id in M2).
+* **Verification (M2 review):** `agent.Resource()` emits only `service.name`,
+  `host.name`, `host.id`, `host.arch`, `os.type`, `hostlight.agent.id` and user
+  labels; OS release, kernel, CPU model, memory and agent version are sent only
+  in enrollment and heartbeat bodies and stored in `agents`. A gap was found and
+  fixed: the server trusted the `hostlight.agent.id` the sender supplied, so one
+  agent key could write into another host's series. Ingestion now overwrites it
+  with the authenticated agent's id (`OtlpMetricsConverter`, unit-tested), and
+  the M2 Query API selects a host's series by that label. Renaming a host still
+  starts new series (`host.name` is part of the label set), but queries
+  aggregate by agent id and grouping labels, not by series, so charts stay
+  continuous across a rename as well.

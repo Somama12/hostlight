@@ -4,7 +4,7 @@
 > uses these tokens. Do not introduce colors, sizes, spacing or radii that are not
 > defined here; add them here first, with a reason.
 
-Last updated: 2026-12-05 · Status: draft, no UI implemented yet (M1 built the agent and ingestion only; nothing here changed)
+Last updated: 2026-12-05 · Status: in use since M2 (`src/web/src/styles/tokens.css` mirrors these tokens)
 
 ## 1. Brand identity
 
@@ -60,23 +60,33 @@ Status backgrounds use the status color at 12% opacity over the surface.
 
 ### 2.3 Chart palette (categorical)
 
-Used in order for series. Each has at least 4.7:1 contrast against all
-backgrounds (well above the 3:1 minimum for graphics).
+Used in fixed order for series, assigned by entity and never by rank (CPU mode
+"user" is always slot 1, "system" slot 2, and so on), so a series that drops out
+does not repaint the others.
 
-| # | Token | Hex |
-|---|---|---|
-| 1 | `--chart-1` | `#6E9BFF` |
-| 2 | `--chart-2` | `#3CC5B4` |
-| 3 | `--chart-3` | `#C792EA` |
-| 4 | `--chart-4` | `#E5A34B` |
-| 5 | `--chart-5` | `#F07CA8` |
-| 6 | `--chart-6` | `#9CCB5B` |
-| 7 | `--chart-7` | `#5BC0EB` |
-| 8 | `--chart-8` | `#D4B26A` |
+| # | Token | Hex | Hue |
+|---|---|---|---|
+| 1 | `--chart-1` | `#338CED` | blue |
+| 2 | `--chart-2` | `#E76624` | orange |
+| 3 | `--chart-3` | `#00A888` | aqua |
+| 4 | `--chart-4` | `#D28E05` | yellow |
+| 5 | `--chart-5` | `#E24D8B` | magenta |
+| 6 | `--chart-6` | `#0AAC23` | green |
+| 7 | `--chart-7` | `#9887EF` | violet |
 
-**Not yet verified:** distinguishability under color-vision deficiencies. Must be
-checked with a simulator before M2 ships; adjust order or hues if pairs collide.
-Beyond 8 series, cycle with dashed lines, and encourage "top N + other".
+**Changed in M2 (2026-12-05).** The draft palette was checked with a palette
+validator (OKLCH lightness band, chroma floor, color-vision-deficiency
+separation, normal-vision separation, contrast) against `--color-bg-surface`
+and failed: all eight colors were too light for a dark surface (OKLCH L 0.70 to
+0.79, band 0.48 to 0.70) and `#D4B26A` read as gray (chroma 0.099). The palette
+above is a validated dark-mode set; results on `#12151A`: all inside the
+lightness band, chroma ≥ 0.1, worst adjacent pair ΔE 10.1 under deuteranopia
+(target ≥ 8) and 21.1 for normal vision (floor 15), all ≥ 3:1 contrast. The
+first three slots also pass all-pairs (for charts where every series can
+touch). An eighth red slot was dropped because red is reserved for
+`--color-error`; slot 6 green sits next to `--color-ok`, which is acceptable in
+dark mode because status is never color alone. Beyond 7 series, colors repeat
+as dashed lines; prefer "top N + other".
 
 Thresholds on charts use `--color-warn` and `--color-error` as dashed lines, never
 as series colors.
@@ -186,3 +196,7 @@ data table alternative), no information by color alone.
 ## Change log
 
 * 2026-12-05: Initial draft.
+* 2026-12-05 (M2): chart palette replaced after validation (section 2.3); tokens
+  implemented in the web app. Shell, controls, stat tiles, badges, panels,
+  charts and tables follow sections 6 to 9. Not built yet: light theme, toasts,
+  modals, collapsible sidebar toggle (the sidebar collapses by width only).

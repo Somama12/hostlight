@@ -1,4 +1,5 @@
-# Hostlight full stack: server, ClickHouse (telemetry) and PostgreSQL (control plane).
+# Hostlight full stack: server (API, OTLP ingestion and web UI on :8080), ClickHouse
+# (telemetry) and PostgreSQL (control plane).
 # Sized for the 2 vCPU / 4 GB target: ClickHouse 1.5 GB, PostgreSQL 512 MB,
 # server 768 MB.
 #
