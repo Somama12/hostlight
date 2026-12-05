@@ -8,11 +8,12 @@ internal static class Cli
 {
     private const string Usage = """
         Usage:
-          hostlight-server                                   Run the server
-          hostlight-server migrate                           Apply database migrations and exit
-          hostlight-server enrollment-token create [--ttl 24h] [--max-uses N] [--description TEXT]
-          hostlight-server agents list
-          hostlight-server agents revoke <agent-id>
+            hostlight-server                                   Run the server
+            hostlight-server healthcheck [url]                 Exit 0 if the server answers /healthz
+            hostlight-server migrate                           Apply database migrations and exit
+            hostlight-server enrollment-token create [--ttl 24h] [--max-uses N] [--description TEXT]
+            hostlight-server agents list
+            hostlight-server agents revoke <agent-id>
         """;
 
     public static bool IsCommand(string[] args) =>
@@ -96,6 +97,24 @@ internal static class Cli
     }
 
     private static string Trim(string s, int n) => s.Length <= n ? s : s[..(n - 1)] + "…";
+
+    public static async Task<int> HealthcheckAsync(string url)
+    {
+        try
+        {
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(3) };
+            using var resp = await http.GetAsync(new Uri(url)).ConfigureAwait(false);
+            return resp.IsSuccessStatusCode ? 0 : 1;
+        }
+        catch (HttpRequestException)
+        {
+            return 1;
+        }
+        catch (TaskCanceledException)
+        {
+            return 1;
+        }
+    }
 
     internal static TimeSpan ParseDuration(string s)
     {

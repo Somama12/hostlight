@@ -7,6 +7,12 @@ using Hostlight.Storage.ClickHouse;
 using Hostlight.Storage.Postgres;
 using Microsoft.AspNetCore.RateLimiting;
 
+if (args is ["healthcheck", ..])
+{
+    // Used by the container HEALTHCHECK: the runtime image has no curl or wget.
+    return await Cli.HealthcheckAsync(args.Length > 1 ? args[1] : "http://127.0.0.1:8080/healthz").ConfigureAwait(false);
+}
+
 var builder = WebApplication.CreateBuilder(args);
 var config = builder.Configuration;
 

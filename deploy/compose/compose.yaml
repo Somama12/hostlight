@@ -1,0 +1,100 @@
+# Hostlight full stack: server, ClickHouse (telemetry) and PostgreSQL (control plane).
+# Sized for the 2 vCPU / 4 GB target: ClickHouse 1.5 GB, PostgreSQL 512 MB,
+# server 768 MB.
+#
+# Usage (from the repository root):
+#   ./scripts/dev-env.sh                                   # deploy/compose/.env with random passwords
+#   docker compose -f deploy/compose/compose.yaml up -d --build --wait
+#   docker compose -f deploy/compose/compose.yaml exec server /app/hostlight-server enrollment-token create
+#
+# Ports bind to 127.0.0.1 unless HOSTLIGHT_BIND is set (e.g. 0.0.0.0). Agents
+# on other hosts need TLS in front of the server (reverse proxy); the agent
+# refuses plain http unless HOSTLIGHT_INSECURE=true.
+
+name: hostlight
+
+services:
+  server:
+    image: ${HOSTLIGHT_SERVER_IMAGE:-hostlight-server:local}
+    build:
+      context: ../../src/server
+    environment:
+      ConnectionStrings__Postgres: Host=postgres;Database=hostlight;Username=hostlight;Password=${POSTGRES_PASSWORD:?run scripts/dev-env.sh to create deploy/compose/.env}
+      ClickHouse__Url: http://clickhouse:8123
+      ClickHouse__Database: hostlight
+      ClickHouse__User: hostlight
+      ClickHouse__Password: ${CLICKHOUSE_PASSWORD:?run scripts/dev-env.sh to create deploy/compose/.env}
+    ports:
+      - "${HOSTLIGHT_BIND:-127.0.0.1}:8080:8080"   # API and OTLP/HTTP
+      - "${HOSTLIGHT_BIND:-127.0.0.1}:4318:4318"   # OTLP/HTTP
+      - "${HOSTLIGHT_BIND:-127.0.0.1}:4317:4317"   # OTLP/gRPC
+    depends_on:
+      clickhouse:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          cpus: "2"
+          memory: 768M
+    restart: unless-stopped
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:26.8
+    environment:
+      CLICKHOUSE_DB: hostlight
+      CLICKHOUSE_USER: hostlight
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?run scripts/dev-env.sh to create deploy/compose/.env}
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "0"
+    volumes:
+      - clickhouse-data:/var/lib/clickhouse
+      - ./clickhouse/config.d/low-memory.xml:/etc/clickhouse-server/config.d/low-memory.xml:ro
+      - ./clickhouse/users.d/profile.xml:/etc/clickhouse-server/users.d/profile.xml:ro
+    ulimits:
+      nofile:
+        soft: 262144
+        hard: 262144
+    deploy:
+      resources:
+        limits:
+          cpus: "2"
+          memory: 1536M
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:8123/ping || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 10s
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: hostlight
+      POSTGRES_USER: hostlight
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run scripts/dev-env.sh to create deploy/compose/.env}
+    command: ["postgres", "-c", "shared_buffers=128MB", "-c", "effective_cache_size=256MB", "-c", "work_mem=4MB", "-c", "max_connections=50"]
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    deploy:
+      resources:
+        limits:
+          cpus: "1"
+          memory: 512M
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hostlight -d hostlight"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 5s
+    restart: unless-stopped
+
+volumes:
+  clickhouse-data:
+  postgres-data:
