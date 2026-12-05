@@ -3,8 +3,8 @@
 > Authoritative technical architecture for Hostlight. The architecture and
 > ADR-001 to ADR-012 were **accepted** by the maintainer on 2026-12-05. An accepted
 > decision may only change through a new ADR that supersedes it, with the
-> maintainer's approval. ADR-013 to ADR-015 are **proposed** (implementation-level
-> choices made during M1, awaiting review).
+> maintainer's approval. ADR-013 to ADR-015 (implementation-level choices made
+> during M1) were reviewed against the code and accepted on 2026-12-04.
 >
 > Implemented so far (M1): the Linux agent, agent enrollment, OTLP metrics
 > ingestion and ClickHouse storage. Sections marked *(planned)* are not built yet.
@@ -657,7 +657,7 @@ ClickHouse replication/sharding.
 
 ### ADR-013: Linux collectors read /proc and /sys directly
 
-* **Status:** Proposed (2026-12-05), refines ADR-002. Awaiting maintainer review.
+* **Status:** Accepted (2026-12-04), refines ADR-002. Proposed 2026-12-05 during M1.
 * **Context:** ADR-002 planned `gopsutil` "where it is accurate and `/proc`
   directly where it is not". For the metrics in M1, every value comes from a
   handful of well-documented files (`/proc/stat`, `meminfo`, `loadavg`, `uptime`,
@@ -670,10 +670,16 @@ ClickHouse replication/sharding.
   `gopkg.in/yaml.v3`); exact control over definitions (for example memory
   "used" follows the OpenTelemetry hostmetrics receiver). We own parser
   correctness, so fixtures must grow when we meet unusual kernels.
+* **Verification (M2 review):** `go list -deps ./cmd/hostlight-agent` shows no
+  `gopsutil`; collectors read `/proc/stat`, `meminfo`, `loadavg`, `uptime`,
+  `diskstats`, `net/dev`, `/proc/1/mounts`, `/sys/block` and `statfs(2)` under a
+  configurable root, with fixture tests in `internal/procfs/testdata`. One
+  discrepancy fixed: `go.mod` marked `gopkg.in/yaml.v3` as `// indirect` although
+  the config package imports it directly (`go mod tidy`).
 
 ### ADR-014: ClickHouse over its HTTP interface with RowBinary, no driver
 
-* **Status:** Proposed (2026-12-05). Awaiting maintainer review.
+* **Status:** Accepted (2026-12-04). Proposed 2026-12-05 during M1.
 * **Context:** The server needs inserts with per-request settings
   (`async_insert`, `wait_for_async_insert`, `async_insert_deduplicate`,
   `insert_deduplication_token`) and a few DDL statements.
@@ -686,10 +692,17 @@ ClickHouse replication/sharding.
   the RowBinary encoder is covered by golden-byte unit tests and real-database
   integration tests. Revisit when the Query module (M2) needs typed result
   streaming at volume.
+* **Verification (M2 review):** the solution references no ClickHouse driver
+  package (`Directory.Packages.props`); `ClickHouseClient` posts RowBinary with
+  the insert settings above and sends credentials only in headers. The M2 Query
+  module reads results as `JSONCompactEachRow` through the same client with
+  `{name:Type}` parameters and per-query limits (`max_execution_time`,
+  `max_result_rows`, `readonly`). Result sets are capped (section 4.3), so the
+  "typed streaming at volume" trigger for revisiting has not been reached.
 
 ### ADR-015: Series identity uses only stable resource attributes
 
-* **Status:** Proposed (2026-12-05). Awaiting maintainer review.
+* **Status:** Accepted (2026-12-04). Proposed 2026-12-05 during M1.
 * **Context:** Every distinct label set is a separate series. OS release, kernel
   version and agent version change on upgrades and would split every host's
   series.
@@ -699,3 +712,14 @@ ClickHouse replication/sharding.
   from other OTLP senders, as the specification expects.
 * **Consequences:** Charts stay continuous across upgrades. Host details for
   display come from the inventory (joined by `host.id` / agent id in M2).
+* **Verification (M2 review):** `agent.Resource()` emits only `service.name`,
+  `host.name`, `host.id`, `host.arch`, `os.type`, `hostlight.agent.id` and user
+  labels; OS release, kernel, CPU model, memory and agent version are sent only
+  in enrollment and heartbeat bodies and stored in `agents`. A gap was found and
+  fixed: the server trusted the `hostlight.agent.id` the sender supplied, so one
+  agent key could write into another host's series. Ingestion now overwrites it
+  with the authenticated agent's id (`OtlpMetricsConverter`, unit-tested), and
+  the M2 Query API selects a host's series by that label. Renaming a host still
+  starts new series (`host.name` is part of the label set), but queries
+  aggregate by agent id and grouping labels, not by series, so charts stay
+  continuous across a rename as well.

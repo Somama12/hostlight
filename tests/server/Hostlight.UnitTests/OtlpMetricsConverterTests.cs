@@ -154,4 +154,28 @@ public class OtlpMetricsConverterTests
         kv.KvlistValue.Values.Add(Kv("a", "b"));
         Assert.Equal("{\"a\":\"b\"}", OtlpMetricsConverter.Stringify(kv));
     }
+
+    [Fact]
+    public void Authenticated_agent_id_overrides_sender_supplied_agent_id()
+    {
+        var req = Request(Gauge("m", Point(1, null, Kv("hostlight.agent.id", "spoofed-point"))));
+        req.ResourceMetrics[0].Resource.Attributes.Add(Kv("hostlight.agent.id", "spoofed-resource"));
+
+        var r = OtlpMetricsConverter.Convert(req, "t", Now, Limits, agentId: "real-agent");
+
+        var series = Assert.Single(r.Series);
+        Assert.Contains(series.Labels, kv => kv.Key == "hostlight.agent.id" && kv.Value == "real-agent");
+        Assert.Single(series.Labels, kv => kv.Key == "hostlight.agent.id");
+    }
+
+    [Fact]
+    public void Without_an_agent_id_sender_attributes_are_kept()
+    {
+        var req = Request(Gauge("m", Point(1)));
+        req.ResourceMetrics[0].Resource.Attributes.Add(Kv("hostlight.agent.id", "from-sender"));
+
+        var r = OtlpMetricsConverter.Convert(req, "t", Now, Limits);
+
+        Assert.Contains(Assert.Single(r.Series).Labels, kv => kv.Key == "hostlight.agent.id" && kv.Value == "from-sender");
+    }
 }

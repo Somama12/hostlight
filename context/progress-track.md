@@ -12,7 +12,7 @@ Last updated: 2026-12-05 (M1)
 |---|---|
 | Project stage | Building the MVP |
 | Current milestone | M1 (agent and metrics ingestion): merged to `main` |
-| Overall status | Linux agent reports host metrics end to end into ClickHouse; M1 merged to `main` (PR #5); ADR-013, ADR-014 and ADR-015 still proposed |
+| Overall status | Linux agent reports host metrics end to end into ClickHouse; M1 merged to `main` (PR #5); ADR-013, ADR-014 and ADR-015 accepted |
 | Code written | Go agent (`src/agent`), ASP.NET Core server (`src/server`), tests (`tests/server`, Go tests next to code), Compose stack, server image, CI |
 | Published | <https://github.com/Somama12/hostlight> (public since 2026-12-05) |
 
@@ -27,11 +27,15 @@ Last updated: 2026-12-05 (M1)
 - The 2 vCPU / 4 GB deployment is the priority target; all core features stay in
   the free edition.
 
-### Decisions awaiting review
+### Decisions accepted after implementation review (2026-12-04)
 
 - ADR-013 (agent reads `/proc` directly instead of `gopsutil`), ADR-014
   (ClickHouse over HTTP with RowBinary, no driver) and ADR-015 (only stable
-  resource attributes form series identity) in `system-design.md`.
+  resource attributes form series identity), each checked against the code
+  first. Two gaps were fixed before acceptance: `go.mod` listed `yaml.v3` as
+  indirect (ADR-013), and ingestion trusted a sender-supplied
+  `hostlight.agent.id` (ADR-015); the server now stamps the authenticated
+  agent's id on every series.
 
 ### Open items
 

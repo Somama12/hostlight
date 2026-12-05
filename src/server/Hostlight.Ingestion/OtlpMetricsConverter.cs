@@ -22,7 +22,16 @@ public static class OtlpMetricsConverter
 {
     private const uint NoRecordedValueFlag = 1;
 
-    public static ConversionResult Convert(ExportMetricsServiceRequest request, string tenantId, DateTimeOffset now, IngestionOptions limits)
+    /// <summary>Resource attribute that ties a series to the enrolled agent (and so to one host).</summary>
+    public const string AgentIdLabel = "hostlight.agent.id";
+
+    /// <summary>
+    /// Converts a request. When <paramref name="agentId"/> is given (the authenticated
+    /// agent), it overwrites any <c>hostlight.agent.id</c> the sender put in the resource,
+    /// so one agent's key cannot write into another host's series (ADR-015).
+    /// </summary>
+    public static ConversionResult Convert(ExportMetricsServiceRequest request, string tenantId, DateTimeOffset now, IngestionOptions limits,
+        string? agentId = null)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(limits);
@@ -85,6 +94,10 @@ public static class OtlpMetricsConverter
                         foreach (var kv in p.Attributes)
                         {
                             labels[kv.Key] = Stringify(kv.Value);
+                        }
+                        if (agentId is not null)
+                        {
+                            labels[AgentIdLabel] = agentId;
                         }
                         if (Validate(labels, limits) is { } problem)
                         {
