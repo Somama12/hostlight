@@ -1,0 +1,40 @@
+[Unit]
+Description=Hostlight agent (host metrics over OTLP)
+Documentation=https://github.com/somama12/hostlight
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=hostlight
+Group=hostlight
+ExecStart=/usr/bin/hostlight-agent run -config /etc/hostlight/agent.yaml
+Restart=always
+RestartSec=5
+# SIGTERM triggers a final flush bounded at 10 s.
+TimeoutStopSec=20
+StateDirectory=hostlight
+StateDirectoryMode=0700
+
+# Hardening: the agent only reads /proc, /sys and mount points, and writes its
+# state directory.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RestrictRealtime=true
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+AmbientCapabilities=
+MemoryMax=128M
+
+[Install]
+WantedBy=multi-user.target

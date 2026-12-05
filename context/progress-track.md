@@ -4,16 +4,16 @@
 > tests and documentation are all satisfactory. Status markers:
 > `[ ]` not started · `[~]` in progress · `[!]` blocked · `[x]` done.
 
-Last updated: 2026-12-05
+Last updated: 2026-12-05 (M1)
 
 ## Current status
 
 | | |
 |---|---|
-| Project stage | Foundation |
-| Current milestone | M0 |
-| Overall status | Foundation published; M1 (agent + host metrics ingestion) starting |
-| Code written | None (configuration and documentation only) |
+| Project stage | Building the MVP |
+| Current milestone | M1 (agent and metrics ingestion): merged to `main` |
+| Overall status | Linux agent reports host metrics end to end into ClickHouse; M1 merged to `main` (PR #5); ADR-013, ADR-014 and ADR-015 still proposed |
+| Code written | Go agent (`src/agent`), ASP.NET Core server (`src/server`), tests (`tests/server`, Go tests next to code), Compose stack, server image, CI |
 | Published | <https://github.com/Somama12/hostlight> (public since 2026-12-05) |
 
 ### Decisions (approved by the maintainer, 2026-12-05)
@@ -27,6 +27,12 @@ Last updated: 2026-12-05
 - The 2 vCPU / 4 GB deployment is the priority target; all core features stay in
   the free edition.
 
+### Decisions awaiting review
+
+- ADR-013 (agent reads `/proc` directly instead of `gopsutil`), ADR-014
+  (ClickHouse over HTTP with RowBinary, no driver) and ADR-015 (only stable
+  resource attributes form series identity) in `system-design.md`.
+
 ### Open items
 
 1. **Code of Conduct contact:** pending until the maintainer provides one.
@@ -35,6 +41,8 @@ Last updated: 2026-12-05
    done (not reachable from the build environment). Maintainer to run before
    investing in branding.
 3. **Maintainer's Mac toolchain** not inspected (no folder connected).
+4. **Docker image builds in the cloud workspace** need the workspace proxy CA
+   injected locally (not committed); GitHub runners build the Dockerfile as is.
 
 ## M0 - Project foundation
 
@@ -87,25 +95,60 @@ Last updated: 2026-12-05
       there is one maintainer), the 4 CI checks required and up to date,
       conversation resolution, linear history, no force pushes or deletion.
       Admins can still bypass.
-- [ ] .NET 10 SDK installed in the dev environment
-- [ ] Solution skeleton: server projects, agent module, web app, each with one
-      passing test and wired into CI
+- [x] .NET 10 SDK installed in the cloud workspace (10.0.115 from the Ubuntu
+      archive; `dotnet-install.sh` hosts are blocked there)
+- [~] Solution skeleton: server projects and agent module with tests, wired
+      into CI (done in M1); web app skeleton moves to M2
 - [ ] `docs/development/` setup guide verified on a clean machine
 
 ## M1 - Agent and metrics ingestion
 
-- [ ] Agent: config file, CLI, systemd unit, unprivileged user
-- [ ] Agent: CPU, memory, swap, load collectors (Linux) with tests against fixture `/proc` data
-- [ ] Agent: disk usage, disk I/O, filesystem collectors
-- [ ] Agent: network interface collectors
-- [ ] Agent: host and OS info, agent self-health metrics
-- [ ] Agent: bounded buffer, retry with backoff and jitter, graceful shutdown
-- [ ] Enrollment tokens and agent keys (server + agent)
-- [ ] OTLP metrics receiver (HTTP + gRPC) with validation and limits
-- [ ] ClickHouse schema, migrations and writer (ack-after-write, ADR-011)
-- [ ] Duplicate-batch behavior verified with integration tests
-- [ ] Integration tests with Testcontainers (real ClickHouse and PostgreSQL)
+Status: merged to `main` (PR #5, 2026-12-05).
+All results below are from runs on 2026-12-05 in the cloud workspace (Ubuntu
+24.04 VM, 4 vCPU, 15.7 GiB) unless stated.
+
+- [x] Agent: config file (YAML, unknown keys rejected) + `HOSTLIGHT_*` env, CLI
+      (`run`, `collect`, `version`), hardened systemd unit, unprivileged user
+  - Ran as a non-root `hostlight` user against the real stack. The systemd unit
+    itself has not been started under systemd yet (the workspace has none).
+- [x] Agent: CPU, memory, swap, load, process-count collectors with fixture `/proc` tests and live-host tests
+- [x] Agent: filesystem usage (statfs, pseudo-fs and container mounts skipped,
+      one entry per device), disk I/O (whole disks only)
+- [x] Agent: network interface collectors (`lo` and `veth*` excluded by default)
+- [x] Agent: host and OS info (heartbeats), agent self-health metrics
+- [x] Agent: bounded buffer (64 MiB / 2 h, drop oldest), retry with full-jitter
+      backoff honoring `Retry-After`, graceful shutdown with a 10 s flush
+  - Unit tests with an HTTP test server; Go tests pass with `-race`.
+- [x] Enrollment tokens and agent keys (server + agent): hashed secrets, expiry,
+      max uses under row lock, re-enrollment reuses the agent and rotates the
+      key, revocation (CLI), heartbeats update the inventory
+  - Bug found and fixed: enrollment used a manual transaction that Npgsql's
+    retrying execution strategy rejects; now runs inside the strategy.
+- [x] OTLP metrics receiver: HTTP (protobuf + JSON, gzip) and gRPC, agent-key
+      auth with cache, size/gzip-bomb/point/label/timestamp limits, partial success
+- [x] ClickHouse schema, migrations and writer (ack-after-write, ADR-011)
+- [x] Duplicate-batch behavior verified with integration tests and end to end
+- [x] Integration tests with Testcontainers (real ClickHouse 26.8 and PostgreSQL 18): 17 pass
+- [x] End-to-end: `scripts/e2e.sh` starts the Compose stack, enrolls the agent on
+      the local host, runs it, and checks ClickHouse and PostgreSQL. Passed with
+      the image built from `deploy/docker/server.Dockerfile`: 36 metric names,
+      0 duplicate samples, heartbeat recorded.
+- [x] Failure test: ClickHouse stopped ~50 s during a live run: server answered
+      503, `/readyz` 503, agent retried 6 times, after recovery every 10 s
+      interval was stored once (no gap, no duplicate).
+- [x] Measured: agent RSS 14.6 MiB peak, CPU 0.06 % of one core (targets
+      < 40 MB, < 1 %); server ~100 MiB, ClickHouse ~103 MiB, PostgreSQL ~45 MiB
+      with one agent.
+- [x] CI jobs added: agent (gofmt, vet, race tests, amd64 + arm64 builds,
+      govulncheck), server (build, unit + integration tests, vulnerable
+      packages), end-to-end. First GitHub run: see the pull request.
+  - `govulncheck` could not run in the cloud workspace (vuln.go.dev blocked);
+    it runs in CI. `dotnet list package --vulnerable`: none found.
 - [ ] Load test: ingestion throughput against targets in `system-design.md` section 13
+- [ ] Ingest keys for OTel SDKs and Collectors (only agent keys exist) - moves to M2
+- [ ] Histogram metric types (refused with partial success for now) - M3 per ADR-003
+- [ ] Agent packages (.deb, .rpm) and install script - M5 as planned
+- [ ] Agent tested on a second distribution and on arm64 hardware (arm64 is only cross-compiled)
 
 ## M2 - Monitoring UI
 
@@ -166,3 +209,5 @@ Last updated: 2026-12-05
 - 2026-12-05: Decisions approved, renamed to Hostlight, dev stack added and validated.
 - 2026-12-05: Repository published and configured; M0 foundation complete except the
   solution skeleton, which M1 will create.
+- 2026-12-05: M1 implemented: agent, enrollment, OTLP ingestion, ClickHouse storage, e2e and CI.
+- 2026-12-05: M1 merged to `main` (PR #5); Dependabot Actions bumps merged (PRs #1-#3).

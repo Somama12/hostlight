@@ -12,10 +12,9 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
-# Repository-hygiene checks and the development database stack. There is no
-# application code yet.
-# Build and test jobs for src/server (.NET), src/agent (Go) and src/web (TypeScript)
-# are added in the same pull request that introduces each component.
+# Repository hygiene, the Go agent, the .NET server (unit and integration tests
+# against real PostgreSQL and ClickHouse containers), and an end-to-end run where
+# the agent on the runner reports into the full Compose stack.
 jobs:
   docs:
     name: Markdown lint
@@ -76,3 +75,69 @@ jobs:
       - name: Tear down
         if: always()
         run: docker compose -f deploy/compose/compose.dev.yaml down --volumes
+
+  agent:
+    name: Agent (Go)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: src/agent
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: src/agent/go.mod
+          cache-dependency-path: src/agent/go.sum
+      - name: gofmt
+        run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+      - run: go vet ./...
+      - run: go test -race -count=1 ./...
+      - name: Build linux/amd64 and linux/arm64
+        run: |
+          for arch in amd64 arm64; do
+            CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -ldflags "-s -w -X main.version=ci" -o dist/hostlight-agent-linux-$arch ./cmd/hostlight-agent
+          done
+          ls -l dist
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+
+  server:
+    name: Server (.NET)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: src/server
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - run: dotnet restore Hostlight.slnx
+      - run: dotnet build Hostlight.slnx --no-restore -c Release
+      - name: Unit tests
+        run: dotnet test --project ../../tests/server/Hostlight.UnitTests --no-build -c Release
+      - name: Integration tests (PostgreSQL 18 and ClickHouse 26.8 via Testcontainers)
+        run: dotnet test --project ../../tests/server/Hostlight.IntegrationTests --no-build -c Release
+      - name: Vulnerable packages
+        run: |
+          dotnet list Hostlight.slnx package --vulnerable --include-transitive | tee vuln.txt
+          ! grep -q "has the following vulnerable packages" vuln.txt
+
+  e2e:
+    name: End-to-end (agent on runner -> Compose stack)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    needs: [agent, server]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: src/agent/go.mod
+          cache-dependency-path: src/agent/go.sum
+      - name: Run end-to-end check
+        run: ./scripts/e2e.sh 45
+      - name: Server logs on failure
+        if: failure()
+        run: docker compose -f deploy/compose/compose.yaml logs --no-color server

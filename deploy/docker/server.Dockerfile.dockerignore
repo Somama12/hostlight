@@ -1,0 +1,8 @@
+# Allowlist: the server image needs only the .NET build files and src/server.
+*
+!global.json
+!Directory.Build.props
+!Directory.Packages.props
+!src/server/
+**/bin/
+**/obj/

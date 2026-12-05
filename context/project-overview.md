@@ -3,7 +3,7 @@
 > WHAT we are building and WHY. For HOW, see `system-design.md`. For status,
 > see `progress-track.md`.
 
-Last updated: 2026-12-05 · Stage: M0 (foundation, decisions approved)
+Last updated: 2026-12-05 · Stage: M1 (agent and metrics ingestion merged to `main`)
 
 ## Product name
 
@@ -74,9 +74,14 @@ telemetry on their own infrastructure.
 4. Trace slow or failing requests through services instrumented with OpenTelemetry.
 5. Build custom dashboards for a team or service.
 
-## Core features (MVP, planned, none implemented yet)
+## Core features (MVP)
 
-* Linux host agent with one-command enrollment.
+Status as of M1: the agent with token enrollment and metrics ingestion and
+storage are built and tested end to end; querying, charts and everything below
+them are not built yet.
+
+* Linux host agent with one-command enrollment (agent and enrollment built; a
+  one-command install script comes with packaging in M5).
 * Host inventory and per-host dashboards that appear automatically.
 * Metrics ingestion over OTLP, storage, querying and charts with time ranges.
 * Centralized logs with search and filters.
@@ -139,7 +144,7 @@ specific qualities.
 | Area | Choice |
 |---|---|
 | Server | C# / ASP.NET Core on .NET 10 LTS, modular monolith |
-| Agent | Go, single static binary, `gopsutil`, OTLP exporter |
+| Agent | Go, single static binary, reads `/proc` directly (ADR-013, proposed), OTLP/HTTP protobuf |
 | Ingestion protocol | OpenTelemetry Protocol (OTLP) only |
 | Telemetry storage | ClickHouse |
 | Metadata storage | PostgreSQL (EF Core) |
@@ -149,25 +154,26 @@ specific qualities.
 | CI | GitHub Actions |
 | License | Apache-2.0 (approved) |
 
-## Repository structure (planned)
+## Repository structure
 
 ```text
 hostlight/
 ├── context/            # the four mandatory knowledge-base files
 ├── docs/               # architecture, development, deployment, api
+├── global.json, Directory.Build.props, Directory.Packages.props   # shared .NET build settings
 ├── src/
-│   ├── server/         # .NET solution (modules listed in system-design.md)
-│   ├── agent/          # Go module
-│   └── web/            # React SPA
+│   ├── server/         # .NET solution (modules listed in system-design.md)      [exists]
+│   ├── agent/          # Go module                                              [exists]
+│   └── web/            # React SPA                                              (M2)
 ├── tests/
-│   ├── server/         # .NET unit and integration test projects
-│   ├── e2e/            # Playwright
-│   └── load/           # k6 and OTLP load generators
+│   ├── server/         # .NET unit and integration test projects                [exists]
+│   ├── e2e/            # Playwright                                             (M2)
+│   └── load/           # k6 and OTLP load generators                            (open M1 item)
 ├── deploy/
-│   ├── compose/        # docker-compose files and profiles
-│   ├── docker/         # Dockerfiles
-│   └── packaging/      # agent .deb/.rpm, systemd unit, install script
-├── scripts/            # developer scripts
+│   ├── compose/        # compose.yaml (full stack), compose.dev.yaml (databases) [exists]
+│   ├── docker/         # Dockerfiles                                            [exists]
+│   └── packaging/      # agent systemd unit and example config [exists]; .deb/.rpm, install script (M5)
+├── scripts/            # dev-env.sh, e2e.sh                                     [exists]
 └── .github/            # workflows, issue and PR templates
 ```
 
@@ -196,8 +202,11 @@ true to the code.
 
 ## Current development stage
 
-**M0, foundation.** The name, description, license and architecture are approved.
-Context files, documentation structure, repository configuration and a validated
-Docker Compose development stack (ClickHouse + PostgreSQL) are prepared locally.
-No application code exists. The public GitHub repository has not been created; it
-needs the maintainer's final confirmation.
+**M1, agent and metrics ingestion: merged to `main`.** The Go agent
+collects CPU, memory, swap, load, filesystem, disk, network, uptime and its own
+health on Linux, enrolls with a one-time token, and sends OTLP to the ASP.NET
+Core server, which authenticates it, validates the data and stores it in
+ClickHouse; the host inventory lives in PostgreSQL. Verified with unit,
+integration (real databases) and end-to-end tests on a real Linux host. There
+is no UI or query API yet (M2). The GitHub repository `somama12/hostlight` is public.
+See `progress-track.md` for details and open items.

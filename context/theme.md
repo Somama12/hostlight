@@ -4,7 +4,7 @@
 > uses these tokens. Do not introduce colors, sizes, spacing or radii that are not
 > defined here; add them here first, with a reason.
 
-Last updated: 2026-12-05 · Status: draft, no UI implemented yet
+Last updated: 2026-12-05 · Status: draft, no UI implemented yet (M1 built the agent and ingestion only; nothing here changed)
 
 ## 1. Brand identity
 

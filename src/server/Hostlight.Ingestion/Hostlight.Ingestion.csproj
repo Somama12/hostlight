@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Google.Protobuf" />
+    <PackageReference Include="Grpc.AspNetCore" />
+    <PackageReference Include="Grpc.Tools" PrivateAssets="all" />
+    <PackageReference Include="System.IO.Hashing" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Vendored from open-telemetry/opentelemetry-proto v1.9.0 (Apache-2.0), see ../proto/README.md. The client stub is used by tests. -->
+    <Protobuf Include="..\proto\opentelemetry\proto\**\*.proto" ProtoRoot="..\proto" GrpcServices="Both" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Hostlight.Domain\Hostlight.Domain.csproj" />
+    <ProjectReference Include="..\Hostlight.ControlPlane\Hostlight.ControlPlane.csproj" />
+    <ProjectReference Include="..\Hostlight.Storage.ClickHouse\Hostlight.Storage.ClickHouse.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Hostlight.UnitTests" />
+    <InternalsVisibleTo Include="Hostlight.IntegrationTests" />
+  </ItemGroup>
+</Project>

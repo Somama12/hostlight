@@ -1,0 +1,27 @@
+# Hostlight agent configuration. Copy to /etc/hostlight/agent.yaml.
+# Every key can also be set with an environment variable (see `hostlight-agent help`).
+
+# Base URL of your Hostlight server.
+server_url: https://hostlight.example.com
+
+# One-time token from the server (`hostlight-server enrollment-token create`).
+# Used only on the first start; afterwards the agent key in state_dir is used.
+# Prefer enrollment_token_file so the token is not left in this file.
+enrollment_token_file: /etc/hostlight/enrollment-token
+
+# state_dir: /var/lib/hostlight
+# interval: 15s           # 5s to 300s
+# insecure: false         # allow http:// server URLs (local development only)
+# ca_file: /etc/hostlight/ca.pem
+
+# Added to every metric as resource attributes.
+labels:
+  deployment.environment.name: production
+
+# buffer:
+#   max_bytes: 67108864   # 64 MiB of compressed batches
+#   max_age: 2h
+
+# collectors:
+#   exclude_interfaces: ["lo", "veth*"]
+#   exclude_disks: ["loop*", "ram*", "fd*", "sr*"]

@@ -1,11 +1,15 @@
 # System Design
 
-> Authoritative technical architecture for Hostlight. The architecture and all
-> ADRs below were **accepted** by the maintainer on 2026-12-05. No application code
-> exists yet. An accepted decision may only change through a new ADR that
-> supersedes it, with the maintainer's approval.
+> Authoritative technical architecture for Hostlight. The architecture and
+> ADR-001 to ADR-012 were **accepted** by the maintainer on 2026-12-05. An accepted
+> decision may only change through a new ADR that supersedes it, with the
+> maintainer's approval. ADR-013 to ADR-015 are **proposed** (implementation-level
+> choices made during M1, awaiting review).
+>
+> Implemented so far (M1): the Linux agent, agent enrollment, OTLP metrics
+> ingestion and ClickHouse storage. Sections marked *(planned)* are not built yet.
 
-Last updated: 2026-12-05 · Stage: M0 (foundation, architecture accepted)
+Last updated: 2026-12-05 · Stage: M1 (agent and metrics ingestion merged to `main`)
 
 ---
 
@@ -70,31 +74,60 @@ the option of splitting ingestion into its own service later (see ADR-001).
 | **Web host** | Serves the compiled React SPA as static files, plus health and readiness endpoints. |
 | **Self-telemetry** | Emits the server's own metrics, traces and logs through the OTel .NET SDK. |
 
-Solution layout (created in the M0 solution-skeleton task):
+Solution layout (`src/server/Hostlight.slnx`; tests in `tests/server/`):
 
 ```text
 src/server/
-  Hostlight.Server/              # host: composition root, config, middleware
-  Hostlight.Ingestion/           # OTLP receivers, validation, limits
-  Hostlight.Query/               # query model -> ClickHouse SQL
-  Hostlight.ControlPlane/        # users, auth, agents, dashboards
-  Hostlight.Alerting/            # evaluator, state machine, notifiers
-  Hostlight.Storage.ClickHouse/  # schema migrations, writers, readers
-  Hostlight.Storage.Postgres/    # EF Core DbContext + migrations
-  Hostlight.Domain/              # shared domain types, no infrastructure deps
+  Hostlight.Server/              # host: composition root, config, CLI, health checks      [built]
+  Hostlight.Ingestion/           # OTLP receivers (HTTP + gRPC), validation, limits        [built]
+  Hostlight.Query/               # query model -> ClickHouse SQL                           (planned, M2)
+  Hostlight.ControlPlane/        # agents and enrollment [built]; users, dashboards        (planned, M2)
+  Hostlight.Alerting/            # evaluator, state machine, notifiers                     (planned, M4)
+  Hostlight.Storage.ClickHouse/  # schema migrations, RowBinary writer                     [built]
+  Hostlight.Storage.Postgres/    # EF Core DbContext + migrations                          [built]
+  Hostlight.Domain/              # shared domain types, no infrastructure deps             [built]
+  proto/                         # OTLP .proto files vendored from opentelemetry-proto v1.9.0
+tests/server/
+  Hostlight.UnitTests/           # xUnit v3, no I/O
+  Hostlight.IntegrationTests/    # xUnit v3 + Testcontainers: real PostgreSQL 18 and ClickHouse 26.8
 ```
+
+Server CLI (same binary, used through `docker compose exec server /app/hostlight-server ...`):
+`migrate`, `enrollment-token create [--ttl 24h] [--max-uses N]`, `agents list`,
+`agents revoke <id>`, `healthcheck`. Administration moves to the UI and REST API
+with user authentication in M2.
 
 ### 3.2 `hostlight-agent` (Go, single static binary)
 
 * Collects host metrics on Linux first: CPU, memory, swap, disk usage, disk I/O,
   filesystem, network interfaces, load, uptime, host and OS info, and the agent's
   own health (CPU, RSS, buffer depth, send failures, dropped points).
-* Collector interface per metric family with OS-specific implementations behind
-  build tags (`_linux.go`, later `_windows.go`, `_darwin.go`), using
-  `gopsutil` (BSD-3-Clause) where it is accurate and `/proc` directly where it is not.
-* Exports OTLP/HTTP protobuf with gzip over TLS. Uses OpenTelemetry semantic
-  conventions (`system.cpu.utilization`, `system.memory.usage`, `host.name`, ...)
-  so the data is portable.
+* Collector interface per metric family. The Linux collectors read `/proc` and
+  `/sys` directly (ADR-013); paths are configurable (`host_proc`, `host_sys`,
+  `host_root`) so a containerized agent can read the host's file systems.
+  Build tags isolate Linux-only code (`statfs_linux.go`).
+* Metrics (OpenTelemetry semantic-convention names): `system.cpu.time`,
+  `system.cpu.utilization` (by `cpu.mode`, aggregated over CPUs),
+  `system.cpu.load_average.{1m,5m,15m}`, `system.cpu.logical.count`,
+  `system.process.count`, `system.memory.usage|utilization|limit`,
+  `system.memory.linux.available`, `system.paging.usage|utilization`,
+  `system.uptime`, `system.filesystem.usage|utilization|inodes.usage` (real file
+  systems only, one entry per device), `system.disk.io|operations|operation_time|io_time|pending_operations`
+  (whole disks only), `system.network.io|packets|errors|dropped`. Agent health:
+  `hostlight.agent.memory.rss`, `.cpu.time`, `.buffer.batches`, `.buffer.size`,
+  `.dropped_points`, `.rejected_points`, `.export.points`, `.export.failures`,
+  `.collect.errors`, `.collect.duration`, `.uptime`.
+* Resource attributes carry only stable identity: `service.name`, `host.name`,
+  `host.id` (`/etc/machine-id`), `host.arch`, `os.type`, `hostlight.agent.id`
+  and user labels. OS release, kernel, CPU model and memory size go to the
+  inventory through heartbeats (ADR-015).
+* Exports OTLP/HTTP protobuf with gzip over TLS to `<server>/v1/metrics`, one
+  batch per collection, with an `X-Hostlight-Batch-Id` header. The agent does not
+  use the OpenTelemetry SDK; it encodes OTLP `MetricsData` directly (same wire
+  format as `ExportMetricsServiceRequest`), which keeps gRPC out of the binary.
+* Commands: `run`, `collect` (prints one sample, no server needed), `version`.
+  Static binary, about 8.7 MB stripped (linux/amd64). Hardened systemd unit in
+  `deploy/packaging/agent/`.
 * Later (M3): tails log files and journald and ships logs over the same channel.
 
 ### 3.3 Web UI (React + TypeScript + Vite SPA)
@@ -124,7 +157,7 @@ sequenceDiagram
     Ag->>Ag: collect every 15 s (configurable 5 to 300 s)
     Ag->>Ag: append to bounded buffer
     Ag->>In: POST /v1/metrics (OTLP protobuf, gzip, Bearer agent key, batch id)
-    In->>PG: verify key hash (cached, 60 s TTL)
+    In->>PG: verify key hash (cached: 60 s valid, 10 s invalid)
     In->>In: validate: size, timestamps, label count, cardinality budget
     In->>CH: INSERT (async_insert=1, wait_for_async_insert=1, dedup token = batch id)
     CH-->>In: ack after durable write
@@ -143,15 +176,26 @@ Decisions inside this flow:
   its batch is flushed.
 * **Backpressure, not buffering.** When ClickHouse is slow or down, ingestion
   returns `429`/`503` with `Retry-After`. Agents hold the data.
-* **Duplicates.** Retries carry the same batch id, used as the ClickHouse
-  `insert_deduplication_token`. Checked on ClickHouse 26.8 in the dev stack
-  (2026-12-05): with default settings, a repeated async insert with the same
-  token **is stored twice**, because non-replicated MergeTree tables keep no
-  deduplication window and `async_insert_deduplicate` is off. With the table
-  setting `non_replicated_deduplication_window = 1000` plus the insert setting
-  `async_insert_deduplicate = 1`, the repeat is dropped (1 row stored). Telemetry
-  tables therefore set the window, and the writer sends both settings. M1 must
-  turn this manual check into an automated integration test.
+* **Duplicates.** Retries carry the same batch id. The server uses
+  `<agent id>-<batch id>` as the ClickHouse `insert_deduplication_token`; senders
+  without the header (any OTel SDK or Collector) get `<agent id>-sha256-<body hash>`,
+  so a byte-identical retry is also dropped. Background: on ClickHouse 26.8 a
+  repeated async insert with the same token **is stored twice** by default,
+  because non-replicated MergeTree tables keep no deduplication window and
+  `async_insert_deduplicate` is off. `metric_samples` sets
+  `non_replicated_deduplication_window = 1000` and the writer sends
+  `async_insert_deduplicate = 1`. Verified by the integration test
+  `Retried_batch_with_the_same_id_is_stored_once` and by `scripts/e2e.sh`, which
+  fails on any duplicated (series, timestamp).
+* **Series rows.** A series row is written the first time this server process
+  sees it and then at most hourly (to advance `last_seen`), tracked in a bounded
+  in-memory set (1 M entries). Samples are written every time.
+* **Validation.** Gauges and sums are stored (int and double values). Histogram,
+  exponential histogram and summary points, NaN/infinite values, points outside
+  the time window, more than 64 attributes, attribute names over 128 or values
+  over 2,048 characters, and metric names over 255 characters are refused and
+  reported as OTLP partial success (`rejected_data_points` + message). Body
+  limits: 8 MiB as sent, 32 MiB after gzip, 200,000 points per request (413).
 * **Timestamps.** Points more than 1 h in the future or older than the retention
   window are rejected and counted; the agent logs a clock-skew warning.
 
@@ -161,7 +205,10 @@ Decisions inside this flow:
   first. When full, the **oldest** batches are dropped and a
   `hostlight.agent.dropped_points` counter is incremented and reported.
 * Retries: exponential backoff starting at 1 s, factor 2, cap 5 min, full jitter.
-  `Retry-After` from the server overrides the computed delay.
+  `Retry-After` from the server overrides the computed delay (capped at 10 min).
+  Network errors and HTTP 429, 502, 503 and 504 are retried (the OTLP/HTTP
+  retryable set); any other non-2xx answer drops the batch and counts its points
+  in `hostlight.agent.rejected_points`, so one bad batch cannot block the queue.
 * Optional disk-backed buffer is a later option (M5), not MVP.
 * Graceful shutdown on SIGTERM: stop collecting, attempt one final flush with a
   10 s deadline, exit.
@@ -184,8 +231,8 @@ logic as metrics.
 
 | Surface | Protocol | Auth | Notes |
 |---|---|---|---|
-| Telemetry ingest | OTLP gRPC :4317, OTLP HTTP :4318 | Agent key or ingest key (Bearer) | Standard OTLP so any SDK/Collector works |
-| Agent control | REST `/api/v1/agents/enroll`, `/heartbeat` | Enrollment token, then agent key | Enrollment exchanges a short-lived token for a long-lived key |
+| Telemetry ingest | OTLP gRPC :4317, OTLP HTTP `/v1/metrics` on :4318 and :8080 | Agent key [built]; ingest keys for SDKs (planned, M2) | Standard OTLP so any SDK/Collector works. Protobuf or JSON, gzip or identity. Retryable failures: HTTP 503 + `Retry-After`, gRPC `UNAVAILABLE` |
+| Agent control | REST `POST /api/v1/agents/enroll`, `POST /api/v1/agents/heartbeat` | Enrollment token, then agent key | JSON in snake_case. Enroll is rate limited to 30 requests/min per client IP. Errors are RFC 9457 problem details |
 | UI and automation | REST `/api/v1/...` JSON | Session cookie (UI) or API key (automation) | Versioned, OpenAPI document generated from code |
 | Health | `/healthz` (liveness), `/readyz` (readiness: PG + CH reachable, migrations applied) | None, no sensitive data | |
 | Self-metrics | `/metrics` Prometheus format | Disabled by default or bound to an internal port | |
@@ -208,11 +255,16 @@ with measured data in M1.
 
 ```sql
 -- One row per series (label set). Small, frequently joined.
+-- As implemented in src/server/Hostlight.Storage.ClickHouse/Migrations/0001_metrics.sql.
+-- Applied at server start; versions are recorded in schema_migrations.
 CREATE TABLE metric_series (
     tenant_id     LowCardinality(String),
-    series_id     UInt64,                    -- xxHash64 of metric name + sorted labels
+    series_id     UInt64,                    -- xxHash64 of metric name + sorted labels, length-prefixed
     metric_name   LowCardinality(String),
-    labels        Map(LowCardinality(String), String),
+    metric_type   LowCardinality(String),    -- gauge, counter, updowncounter, delta_counter, delta_updowncounter
+    unit          LowCardinality(String),
+    is_monotonic  Bool,
+    labels        Map(LowCardinality(String), String),  -- resource + point attributes (point wins)
     first_seen    DateTime64(3, 'UTC'),
     last_seen     DateTime64(3, 'UTC')
 ) ENGINE = ReplacingMergeTree(last_seen)
@@ -231,8 +283,9 @@ ORDER BY (tenant_id, metric_name, series_id, ts)
 TTL toDateTime(ts) + INTERVAL 15 DAY
 SETTINGS non_replicated_deduplication_window = 1000;
 
--- 1-minute rollups via materialized view (min, max, sum, count, last).
+-- (planned, M2) 1-minute rollups via materialized view (min, max, sum, count, last).
 -- 1-hour rollups the same way, longer TTL (e.g. 13 months).
+-- Cumulative sums are stored as reported; rates are computed at query time.
 ```
 
 Logs (M3), sketch:
@@ -262,7 +315,11 @@ Spans (M6) follow the OpenTelemetry data model with the same conventions.
 
 ### 6.2 PostgreSQL (control plane)
 
-Managed with EF Core migrations. Core entities:
+Managed with EF Core migrations (snake_case names), applied at server start.
+Built in M1: `enrollment_tokens` (token hash, display prefix, expiry, max uses,
+uses, revoked_at) and `agents` (machine id unique per tenant, key hash unique,
+host and OS details, last heartbeat, last status as `jsonb`, revoked_at).
+Planned core entities:
 
 `tenants`, `users`, `sessions`, `api_keys` (hash only, prefix shown in UI),
 `environments`, `agents` (id, host identity, version, last_heartbeat, key hash,
@@ -272,17 +329,28 @@ encrypted at rest), `alert_rules`, `alert_states`, `alert_events`, `audit_log`.
 
 ## 7. Agent registration and identity
 
-1. An admin creates an enrollment token in the UI (scoped to an environment,
-   expiry default 24 h, max uses configurable). Only its hash is stored.
-2. The install command passes the server URL and the token to the agent.
-3. The agent calls `/api/v1/agents/enroll` with the token and its host identity
-   (`/etc/machine-id`, hostname, OS, arch, agent version).
-4. The server creates the agent record and returns an agent id and a random
-   256-bit agent key (shown once). The agent stores it in
-   `/var/lib/hostlight/agent.key` with mode `0600`, owned by the unprivileged
-   `hostlight` service user.
-5. Re-enrolling the same machine-id within an environment reuses the agent record
-   (no duplicate hosts after a reinstall). Agent keys can be revoked from the UI.
+1. An admin creates an enrollment token (M1: `hostlight-server enrollment-token create`;
+   UI in M2; environment scoping planned). Expiry default 24 h, maximum 30 days,
+   optional max uses. Tokens look like `hlet_<43 base64url chars>`; only the
+   SHA-256 hash is stored.
+2. The install passes the server URL and the token to the agent (config file,
+   `enrollment_token_file`, or `HOSTLIGHT_ENROLLMENT_TOKEN`).
+3. The agent calls `POST /api/v1/agents/enroll` with the token and its host
+   identity (`/etc/machine-id`, falling back to `/var/lib/dbus/machine-id`, then a
+   hash of the hostname; hostname, OS, kernel, arch, CPU, memory, agent version).
+   The server locks the token row (`SELECT ... FOR UPDATE`), so concurrent
+   enrollments cannot exceed max uses.
+4. The server returns an agent id (UUIDv7) and a random 256-bit agent key
+   `hlak_...` (shown once, stored as SHA-256). The agent writes
+   `<state_dir>/credentials.json` (default `/var/lib/hostlight`) atomically with
+   mode `0600`; the systemd unit runs as the unprivileged `hostlight` user.
+   An invalid token stops the agent immediately; network errors are retried
+   with backoff.
+5. Re-enrolling the same machine id reuses the agent record (no duplicate hosts
+   after a reinstall) and rotates its key. `hostlight-server agents revoke <id>`
+   revokes a key; ingestion stops accepting it within 60 s (auth cache TTL).
+6. Heartbeats every 60 s update host details, agent version and a health
+   summary (buffered batches, dropped/sent/rejected points, failed sends).
 
 ## 8. Alert evaluation (M4)
 
@@ -354,7 +422,7 @@ flowchart TB
 |---|---|---|---|
 | ClickHouse | 1.5 GB | 2 | 241 MiB |
 | PostgreSQL | 512 MB | 1 | 43 MiB |
-| hostlight-server | 768 MB (planned) | 2 | not built yet |
+| hostlight-server | 768 MB | 2 | ~100 MiB (one agent reporting, 2026-12-05) |
 | OS, Docker, headroom | ~1.2 GB | | |
 
 ClickHouse defaults assume a large dedicated server, so the stack ships
@@ -364,7 +432,12 @@ limits of 2 threads and about 1 GB with spill-to-disk for large GROUP BY and
 sorts. One trap found while validating: shrinking the merge pool below the
 `number_of_free_entries_in_pool_*` MergeTree defaults makes ClickHouse refuse to
 start, so those settings are lowered together. Idle figures above are not a
-substitute for the M1 load test.
+substitute for the M1 load test (still open).
+
+Server image: `deploy/docker/server.Dockerfile`, chiseled Ubuntu runtime
+(no shell, non-root uid 1654), about 194 MB uncompressed, built-in
+`healthcheck` command. Full stack: `deploy/compose/compose.yaml` (server with
+read-only root filesystem and `no-new-privileges`).
 
 ## 11. Observability of Hostlight itself
 
@@ -400,8 +473,8 @@ OTLP). None are verified yet.
 | Sustained metric samples ingested | ≥ 50,000 /s |
 | Log records ingested (M3) | ≥ 10,000 /s |
 | p95 query latency, 24 h range, one host chart | < 300 ms |
-| Agent CPU on idle host | < 1 % of one core |
-| Agent RSS | < 40 MB |
+| Agent CPU on idle host | < 1 % of one core (measured 0.06 % on a 4 vCPU VM, 10 s interval, 2026-12-05) |
+| Agent RSS | < 40 MB (measured 14.6 MiB peak, same run) |
 | Full stack on 2 vCPU / 4 GB, 20 hosts | runs stably 7 days |
 
 Scale-out path (post-MVP, only when measured need exists): run several
@@ -413,12 +486,12 @@ ClickHouse replication/sharding.
 
 | Failure | Behavior |
 |---|---|
-| ClickHouse down | Ingest returns 503 + Retry-After; agents buffer; UI shows a degraded banner; `/readyz` fails. |
+| ClickHouse down | Ingest returns 503 + `Retry-After` (5 to 15 s); agents buffer; `/readyz` returns 503; UI degraded banner (planned). Verified 2026-12-05: ClickHouse stopped for ~50 s while an agent reported every 10 s; after restart every interval was present, no duplicates, the agent's `export.failures` counter showed 6 retried attempts. Also an integration test. |
 | PostgreSQL down | Ingest continues for cached keys up to cache TTL, then 503; UI login fails cleanly; alerting pauses and records the gap. |
 | Server restart | No telemetry lost (ack-after-write); alert state resumes from PostgreSQL; outbox resumes dispatch. |
 | Network partition agent to server | Agent buffers up to its bound, then drops oldest and reports the count. |
 | Notification target down | Retries with backoff; dead letter visible in UI. |
-| Duplicate batches | Dedup token per batch plus a per-table dedup window (checked manually, automated test in M1). |
+| Duplicate batches | Dedup token per batch plus a per-table dedup window (integration test and end-to-end check). |
 
 ## 15. Data retention, backup, recovery
 
@@ -581,3 +654,48 @@ ClickHouse replication/sharding.
 * **Consequences:** Some defaults (cache sizes, merge threads, query limits) are
   more conservative than ClickHouse's. Larger installs must raise them, which
   the deployment docs will explain.
+
+### ADR-013: Linux collectors read /proc and /sys directly
+
+* **Status:** Proposed (2026-12-05), refines ADR-002. Awaiting maintainer review.
+* **Context:** ADR-002 planned `gopsutil` "where it is accurate and `/proc`
+  directly where it is not". For the metrics in M1, every value comes from a
+  handful of well-documented files (`/proc/stat`, `meminfo`, `loadavg`, `uptime`,
+  `diskstats`, `net/dev`, mounts, `statfs(2)`).
+* **Decision:** Parse these files directly with a configurable root, test the
+  parsers against fixture trees and the live host, and do not depend on
+  `gopsutil` for Linux. Reconsider `gopsutil` for Windows and macOS (M7).
+* **Consequences:** No third-party collector dependency (the binary depends only
+  on `google.golang.org/protobuf`, `go.opentelemetry.io/proto/otlp` and
+  `gopkg.in/yaml.v3`); exact control over definitions (for example memory
+  "used" follows the OpenTelemetry hostmetrics receiver). We own parser
+  correctness, so fixtures must grow when we meet unusual kernels.
+
+### ADR-014: ClickHouse over its HTTP interface with RowBinary, no driver
+
+* **Status:** Proposed (2026-12-05). Awaiting maintainer review.
+* **Context:** The server needs inserts with per-request settings
+  (`async_insert`, `wait_for_async_insert`, `async_insert_deduplicate`,
+  `insert_deduplication_token`) and a few DDL statements.
+* **Alternatives:** a .NET ClickHouse driver (ClickHouse.Driver/ClickHouse.Client,
+  Octonica); the HTTP interface directly.
+* **Decision:** A small `ClickHouseClient` over `HttpClient`: inserts as RowBinary,
+  queries with server-side `{name:Type}` parameters (never string-built values),
+  auth through `X-ClickHouse-User`/`X-ClickHouse-Key` headers.
+* **Consequences:** No driver dependency and full control of insert settings;
+  the RowBinary encoder is covered by golden-byte unit tests and real-database
+  integration tests. Revisit when the Query module (M2) needs typed result
+  streaming at volume.
+
+### ADR-015: Series identity uses only stable resource attributes
+
+* **Status:** Proposed (2026-12-05). Awaiting maintainer review.
+* **Context:** Every distinct label set is a separate series. OS release, kernel
+  version and agent version change on upgrades and would split every host's
+  series.
+* **Decision:** Our agent sends only stable identity as resource attributes and
+  reports OS, kernel, CPU, memory and agent version through heartbeats into the
+  PostgreSQL inventory. The server stores all resource attributes it receives
+  from other OTLP senders, as the specification expects.
+* **Consequences:** Charts stay continuous across upgrades. Host details for
+  display come from the inventory (joined by `host.id` / agent id in M2).

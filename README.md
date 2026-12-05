@@ -1,8 +1,8 @@
 # Hostlight
 
-> **Status: pre-alpha, foundation stage.** There is no runnable product yet.
-> This repository currently contains the product plan, architecture and project
-> configuration. See [`context/progress-track.md`](context/progress-track.md).
+> **Status: pre-alpha.** The Linux agent and host-metrics ingestion work end to
+> end (agent -> OTLP -> server -> ClickHouse). There is no UI or query API yet.
+> See [`context/progress-track.md`](context/progress-track.md).
 
 Self-hosted, open-source observability for small teams: metrics, logs and alerts
 in minutes, built on OpenTelemetry.
@@ -26,16 +26,14 @@ in minutes, built on OpenTelemetry.
 Tracing and APM follow. See the roadmap in
 [`context/progress-track.md`](context/progress-track.md).
 
-## Development
-
-Only the development databases exist so far:
+## Try it
 
 ```bash
-./scripts/dev-env.sh
-docker compose -f deploy/compose/compose.dev.yaml up -d --wait
+./scripts/e2e.sh 40     # Linux + Docker + Go: starts the stack, runs the agent on this machine, checks the stored data
 ```
 
-See [`docs/development/`](docs/development/README.md).
+Or step by step: [`docs/deployment/`](docs/deployment/README.md). Development
+setup: [`docs/development/`](docs/development/README.md).
 
 ## Documentation
 
