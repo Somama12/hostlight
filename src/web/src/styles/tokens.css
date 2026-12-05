@@ -1,0 +1,61 @@
+/* Design tokens from context/theme.md. Add tokens there first, with a reason. */
+:root {
+  color-scheme: dark;
+
+  --color-bg-canvas: #0b0d10;
+  --color-bg-surface: #12151a;
+  --color-bg-raised: #181c22;
+  --color-bg-hover: #1f242c;
+  --color-border: #262c36;
+  --color-border-strong: #363e4b;
+  --color-text-primary: #e6e9ee;
+  --color-text-secondary: #a2aab6;
+  --color-text-tertiary: #858e9c;
+
+  --color-accent: #7c8cff;
+  --color-accent-fg: #0b0d10;
+  --color-ok: #3fb950;
+  --color-warn: #d29922;
+  --color-error: #f85149;
+  --color-info: #4ea8de;
+  --color-muted: #858e9c;
+
+  /* Categorical chart palette (validated for the dark surface, see theme.md 2.3). */
+  --chart-1: #338ced;
+  --chart-2: #e76624;
+  --chart-3: #00a888;
+  --chart-4: #d28e05;
+  --chart-5: #e24d8b;
+  --chart-6: #0aac23;
+  --chart-7: #9887ef;
+
+  --font-sans: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', monospace;
+
+  --text-xs: 11px;
+  --text-sm: 12px;
+  --text-base: 13px;
+  --text-md: 14px;
+  --text-lg: 16px;
+  --text-xl: 20px;
+  --text-2xl: 24px;
+
+  --space-0_5: 2px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-full: 9999px;
+
+  --shadow-popover: 0 8px 24px rgba(0, 0, 0, 0.45);
+  --motion-fast: 120ms;
+}

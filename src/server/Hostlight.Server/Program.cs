@@ -68,6 +68,7 @@ app.MapAgentEndpoints();
 app.MapQueryEndpoints();
 app.MapOtlpHttp();
 app.MapGrpcService<OtlpGrpcService>();
+app.UseWebUi();
 
 await app.RunAsync().ConfigureAwait(false);
 return 0;

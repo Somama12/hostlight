@@ -45,7 +45,7 @@ public sealed class Databases : IAsyncLifetime
 
 /// <summary>The real server in-process, wired to the test containers.</summary>
 public sealed class HostlightApp(Databases db, string clickHouseDatabase, Uri? clickHouseUrlOverride = null, bool migrate = true,
-    string? postgresOverride = null)
+    string? postgresOverride = null, string? webRoot = null)
     : WebApplicationFactory<Program>
 {
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -58,6 +58,10 @@ public sealed class HostlightApp(Databases db, string clickHouseDatabase, Uri? c
         builder.UseSetting("ClickHouse:Database", clickHouseDatabase);
         builder.UseSetting("ClickHouse:Timeout", "00:00:05");
         builder.UseSetting("Startup:MigrateOnStart", migrate ? "true" : "false");
+        if (webRoot is not null)
+        {
+            builder.UseWebRoot(webRoot);
+        }
     }
 
     public async Task<string> CreateTokenAsync(TimeSpan? ttl = null, int? maxUses = null)
