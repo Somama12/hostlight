@@ -1,0 +1,11 @@
+# Documentation
+
+| Section | Contents | Status |
+|---|---|---|
+| [architecture/](architecture/README.md) | Architecture overview and decision records | Points to `context/system-design.md` |
+| [development/](development/README.md) | Local setup, conventions, repository settings | Partial: dev databases and repository settings |
+| [deployment/](deployment/README.md) | Installing and operating Hostlight | Not written: nothing to deploy yet |
+| [api/](api/README.md) | HTTP and OTLP API reference | Not written: no API yet |
+
+The `context/` folder is the engineering source of truth. Documents here are
+user- and contributor-facing guides derived from it.

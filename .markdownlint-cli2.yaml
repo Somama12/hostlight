@@ -1,0 +1,11 @@
+config:
+  default: true
+  MD013: false        # line length: prose is wrapped for readability, tables are not
+  MD024:
+    siblings_only: true
+  MD033: false        # inline HTML allowed (e.g. <br/> in Mermaid labels)
+  MD041: false
+  MD060: false        # table pipe spacing: cosmetic, conflicts with compact tables
+ignores:
+  - "**/node_modules/**"
+  - "CODE_OF_CONDUCT.md"  # upstream Contributor Covenant text, kept verbatim

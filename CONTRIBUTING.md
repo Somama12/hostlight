@@ -1,0 +1,67 @@
+# Contributing to Hostlight
+
+Thank you for your interest. Hostlight is in its foundation stage, so the most
+useful contributions right now are feedback on the architecture in
+[`context/system-design.md`](context/system-design.md) and well-described issues.
+
+## Before you start
+
+* Read [`context/project-overview.md`](context/project-overview.md) for scope and
+  non-goals, and [`context/progress-track.md`](context/progress-track.md) for what
+  is in progress.
+* For anything larger than a small fix, open an issue first so we can agree on the
+  approach before you write code.
+* Architectural changes require an ADR in `context/system-design.md`.
+
+## Workflow
+
+1. Fork the repository and create a branch from `main`:
+   `feat/agent-cpu-collector`, `fix/ingest-timestamp-skew`, `docs/compose-setup`.
+2. Keep changes focused. One logical change per pull request.
+3. Write tests. A change is not done until it has tests that exercise real
+   behavior, including failure paths.
+4. Run the checks locally (see [`docs/development/`](docs/development/README.md)).
+5. Update documentation and the relevant `context/` files in the same pull request.
+6. Open a pull request using the template.
+
+## Commit messages
+
+We use [Conventional Commits](https://www.conventionalcommits.org/):
+
+```text
+feat(agent): add CPU utilization collector
+fix(ingest): reject points with timestamps far in the future
+docs: document local development setup
+test(alerting): cover pending to firing transition
+```
+
+Types: `feat`, `fix`, `docs`, `test`, `refactor`, `perf`, `build`, `ci`, `chore`.
+
+## Developer Certificate of Origin
+
+Every commit must be signed off to certify the
+[Developer Certificate of Origin](https://developercertificate.org/):
+
+```bash
+git commit -s -m "feat(agent): add CPU utilization collector"
+```
+
+This adds a `Signed-off-by:` line with your name and email. We do not require a CLA.
+
+## Code standards
+
+* Follow each language's conventions: .NET analyzers and `dotnet format` for C#,
+  `gofmt` and `go vet` for Go, ESLint and Prettier for TypeScript.
+* Handle errors explicitly; do not swallow exceptions.
+* Never commit secrets, credentials or personal data.
+* Frontend changes must use the tokens in [`context/theme.md`](context/theme.md).
+
+## Reporting bugs and requesting features
+
+Use the issue templates. For security vulnerabilities, do **not** open a public
+issue; follow [SECURITY.md](SECURITY.md).
+
+## License
+
+By contributing, you agree that your contributions are licensed under the
+[Apache License 2.0](LICENSE).

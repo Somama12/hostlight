@@ -1,0 +1,46 @@
+<!--
+  Server settings for small machines (2 vCPU / 4 GB target). ClickHouse defaults
+  assume a dedicated large server. Values here will be revisited with load tests
+  in milestone M1 (see context/system-design.md, section 13).
+-->
+<clickhouse>
+    <logger>
+        <level>warning</level>
+        <console>1</console>
+    </logger>
+
+    <!-- Defaults are sized in GB; keep caches small. -->
+    <mark_cache_size>268435456</mark_cache_size>                  <!-- 256 MiB -->
+    <index_mark_cache_size>67108864</index_mark_cache_size>       <!-- 64 MiB -->
+    <uncompressed_cache_size>0</uncompressed_cache_size>
+    <max_server_memory_usage_to_ram_ratio>0.8</max_server_memory_usage_to_ram_ratio>
+
+    <!-- Fewer background threads for merges and fetches. -->
+    <background_pool_size>4</background_pool_size>
+    <background_merges_mutations_concurrency_ratio>2</background_merges_mutations_concurrency_ratio>
+    <background_schedule_pool_size>16</background_schedule_pool_size>
+    <background_common_pool_size>4</background_common_pool_size>
+    <background_move_pool_size>2</background_move_pool_size>
+    <background_fetches_pool_size>2</background_fetches_pool_size>
+    <background_buffer_flush_schedule_pool_size>2</background_buffer_flush_schedule_pool_size>
+    <background_message_broker_schedule_pool_size>2</background_message_broker_schedule_pool_size>
+    <background_distributed_schedule_pool_size>2</background_distributed_schedule_pool_size>
+
+    <!-- Must stay below background_pool_size * concurrency ratio (4 * 2 = 8),
+        otherwise ClickHouse refuses to start (sanity check on MergeTree settings). -->
+    <merge_tree>
+        <number_of_free_entries_in_pool_to_execute_mutation>4</number_of_free_entries_in_pool_to_execute_mutation>
+        <number_of_free_entries_in_pool_to_lower_max_size_of_merge>4</number_of_free_entries_in_pool_to_lower_max_size_of_merge>
+        <number_of_free_entries_in_pool_to_execute_optimize_entire_partition>4</number_of_free_entries_in_pool_to_execute_optimize_entire_partition>
+    </merge_tree>
+
+    <!-- Internal diagnostic logs that cost memory and disk on small hosts. -->
+    <trace_log remove="1"/>
+    <metric_log remove="1"/>
+    <asynchronous_metric_log remove="1"/>
+    <text_log remove="1"/>
+    <processors_profile_log remove="1"/>
+    <query_views_log remove="1"/>
+    <part_log remove="1"/>
+    <latency_log remove="1"/>
+</clickhouse>
