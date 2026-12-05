@@ -7,7 +7,6 @@ GitHub settings for `Somama12/hostlight`. Everything below was applied on
 
 Applied as a classic branch protection rule. Moving it to a repository ruleset is optional.
 
-
 * Require a pull request before merging, with 1 approving review once there is
   more than one maintainer (a solo maintainer cannot approve their own PR; until
   then require the PR but 0 approvals).

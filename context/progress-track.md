@@ -14,7 +14,7 @@ Last updated: 2026-12-05
 | Current milestone | M0 |
 | Overall status | Foundation published; M1 (agent + host metrics ingestion) starting |
 | Code written | None (configuration and documentation only) |
-| Published | https://github.com/Somama12/hostlight (public since 2026-12-05) |
+| Published | <https://github.com/Somama12/hostlight> (public since 2026-12-05) |
 
 ### Decisions (approved by the maintainer, 2026-12-05)
 
