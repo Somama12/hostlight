@@ -174,7 +174,7 @@ jobs:
           E2E_SCREENSHOTS: ${{ github.workspace }}/e2e-screenshots
       - name: Screenshots and Playwright report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: e2e-results
           path: |
