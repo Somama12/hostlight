@@ -16,7 +16,7 @@ import (
 
 // Info describes the host.
 type Info struct {
-	HostName      string `json:"hostname"`
+	HostName      string `json:"host_name"`
 	MachineID     string `json:"machine_id"`
 	OSType        string `json:"os_type"`
 	OSName        string `json:"os_name"`
