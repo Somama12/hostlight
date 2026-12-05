@@ -1,18 +1,19 @@
 # syntax=docker/dockerfile:1
-# Hostlight server image. Build from src/server:
-#   docker build -t hostlight-server src/server
+# Hostlight server image. Build from the repository root:
+#   docker build -f deploy/docker/server.Dockerfile -t hostlight-server .
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 COPY global.json Directory.Build.props Directory.Packages.props ./
-COPY proto/ proto/
-COPY Hostlight.Domain/*.csproj Hostlight.Domain/
-COPY Hostlight.Storage.Postgres/*.csproj Hostlight.Storage.Postgres/
-COPY Hostlight.Storage.ClickHouse/*.csproj Hostlight.Storage.ClickHouse/
-COPY Hostlight.ControlPlane/*.csproj Hostlight.ControlPlane/
-COPY Hostlight.Ingestion/*.csproj Hostlight.Ingestion/
-COPY Hostlight.Server/*.csproj Hostlight.Server/
+WORKDIR /src/src/server
+COPY src/server/proto/ proto/
+COPY src/server/Hostlight.Domain/*.csproj Hostlight.Domain/
+COPY src/server/Hostlight.Storage.Postgres/*.csproj Hostlight.Storage.Postgres/
+COPY src/server/Hostlight.Storage.ClickHouse/*.csproj Hostlight.Storage.ClickHouse/
+COPY src/server/Hostlight.ControlPlane/*.csproj Hostlight.ControlPlane/
+COPY src/server/Hostlight.Ingestion/*.csproj Hostlight.Ingestion/
+COPY src/server/Hostlight.Server/*.csproj Hostlight.Server/
 RUN dotnet restore Hostlight.Server/Hostlight.Server.csproj
-COPY . .
+COPY src/server/ .
 RUN dotnet publish Hostlight.Server/Hostlight.Server.csproj -c Release -o /app --no-restore /p:UseAppHost=true
 
 # Chiseled Ubuntu: no shell or package manager, runs as non-root (uid 1654).

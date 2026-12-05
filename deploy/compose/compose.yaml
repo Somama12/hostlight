@@ -17,7 +17,8 @@ services:
   server:
     image: ${HOSTLIGHT_SERVER_IMAGE:-hostlight-server:local}
     build:
-      context: ../../src/server
+      context: ../..
+      dockerfile: deploy/docker/server.Dockerfile
     environment:
       ConnectionStrings__Postgres: Host=postgres;Database=hostlight;Username=hostlight;Password=${POSTGRES_PASSWORD:?run scripts/dev-env.sh to create deploy/compose/.env}
       ClickHouse__Url: http://clickhouse:8123

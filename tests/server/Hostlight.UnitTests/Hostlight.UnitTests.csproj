@@ -7,15 +7,12 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="xunit.v3" />
-    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
-    <PackageReference Include="Testcontainers.PostgreSql" />
-    <PackageReference Include="Testcontainers.ClickHouse" />
-    <PackageReference Include="Grpc.Net.Client" />
+
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\..\Hostlight.Server\Hostlight.Server.csproj" />
+    <ProjectReference Include="..\..\..\src\server\Hostlight.Server\Hostlight.Server.csproj" />
   </ItemGroup>
 </Project>

@@ -1,7 +1,7 @@
 <Solution>
   <Folder Name="/tests/">
-    <Project Path="tests/Hostlight.IntegrationTests/Hostlight.IntegrationTests.csproj" />
-    <Project Path="tests/Hostlight.UnitTests/Hostlight.UnitTests.csproj" />
+    <Project Path="../../tests/server/Hostlight.IntegrationTests/Hostlight.IntegrationTests.csproj" />
+    <Project Path="../../tests/server/Hostlight.UnitTests/Hostlight.UnitTests.csproj" />
   </Folder>
   <Project Path="Hostlight.ControlPlane/Hostlight.ControlPlane.csproj" />
   <Project Path="Hostlight.Domain/Hostlight.Domain.csproj" />

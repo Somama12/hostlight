@@ -113,13 +113,13 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
-          global-json-file: src/server/global.json
+          global-json-file: global.json
       - run: dotnet restore Hostlight.slnx
       - run: dotnet build Hostlight.slnx --no-restore -c Release
       - name: Unit tests
-        run: dotnet test --project tests/Hostlight.UnitTests --no-build -c Release
+        run: dotnet test --project ../../tests/server/Hostlight.UnitTests --no-build -c Release
       - name: Integration tests (PostgreSQL 18 and ClickHouse 26.8 via Testcontainers)
-        run: dotnet test --project tests/Hostlight.IntegrationTests --no-build -c Release
+        run: dotnet test --project ../../tests/server/Hostlight.IntegrationTests --no-build -c Release
       - name: Vulnerable packages
         run: |
           dotnet list Hostlight.slnx package --vulnerable --include-transitive | tee vuln.txt

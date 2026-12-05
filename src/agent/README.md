@@ -32,8 +32,8 @@ On first start the agent exchanges the enrollment token for an agent key and
 stores it in `<state_dir>/credentials.json` (mode 0600). Plain `http://` URLs
 are refused unless `HOSTLIGHT_INSECURE=true` (local development only).
 
-`packaging/hostlight-agent.service` is a hardened systemd unit that runs the
-agent as the unprivileged `hostlight` user; `packaging/agent.example.yaml` is
+`deploy/packaging/agent/hostlight-agent.service` is a hardened systemd unit that runs the
+agent as the unprivileged `hostlight` user; `deploy/packaging/agent/agent.example.yaml` is
 an annotated configuration file.
 
 ## Metrics
