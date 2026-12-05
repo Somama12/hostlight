@@ -7,7 +7,8 @@ public enum Aggregation { Avg, Min, Max, Last }
 public sealed record SeriesMeta(ulong SeriesId, string Metric, string Type, string Unit, IReadOnlyDictionary<string, string> Labels);
 
 /// <summary>Per-series, per-bucket statistics read from metric_samples.</summary>
-public sealed record BucketStats(ulong SeriesId, long BucketMs, double Avg, double Min, double Max, double Sum, double Last, long LastTsMs);
+public sealed record BucketStats(ulong SeriesId, long BucketMs, double Avg, double Min, double Max, double Sum, double Last, long LastTsMs,
+    double First, long FirstTsMs);
 
 /// <summary>One chart line: the metric, the grouping labels, and one value per grid point (null = no data).</summary>
 public sealed record SeriesResult(string Metric, string Unit, string Kind, IReadOnlyDictionary<string, string> Labels, double?[] Values);
@@ -20,8 +21,10 @@ public sealed record SeriesResult(string Metric, string Unit, string Kind, IRead
 /// up-down counters (e.g. bytes).</item>
 /// <item>Cumulative counters: per-second rate between the last sample of a bucket
 /// and the last sample of the previous bucket. A drop is a counter reset and
-/// counts as growth from zero. A missing previous bucket leaves a gap rather
-/// than averaging across it. Rates of series in one group are summed.</item>
+/// counts as growth from zero. Without an adjacent previous bucket (first data,
+/// or after a gap) the rate comes from the first and last samples inside the
+/// bucket, so a new host shows rates as soon as a bucket holds two samples and
+/// nothing is averaged across a gap. Rates of series in one group are summed.</item>
 /// <item>Delta counters: sum of the bucket divided by the step (per-second rate).</item>
 /// </list>
 /// </summary>
@@ -76,6 +79,10 @@ public static class SeriesMath
                         var dt = (b.LastTsMs - prev.LastTsMs) / 1000.0;
                         var delta = b.Last >= prev.Last ? b.Last - prev.Last : b.Last; // reset: growth from zero
                         v = delta / dt;
+                    }
+                    else if (b.LastTsMs > b.FirstTsMs && b.Last >= b.First)
+                    {
+                        v = (b.Last - b.First) / ((b.LastTsMs - b.FirstTsMs) / 1000.0);
                     }
                     prev = b;
                     prevIdx = idx;

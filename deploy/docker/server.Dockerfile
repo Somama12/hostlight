@@ -1,6 +1,16 @@
 # syntax=docker/dockerfile:1
-# Hostlight server image. Build from the repository root:
+# Hostlight server image (API, OTLP ingestion and the web UI). Build from the
+# repository root:
 #   docker build -f deploy/docker/server.Dockerfile -t hostlight-server .
+
+# Web UI: static files only; no Node.js at runtime (ADR-005).
+FROM node:22-alpine AS web
+WORKDIR /web
+COPY src/web/package.json src/web/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY src/web/ .
+RUN npm run build
+
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 COPY global.json Directory.Build.props Directory.Packages.props ./
@@ -11,6 +21,7 @@ COPY src/server/Hostlight.Storage.Postgres/*.csproj Hostlight.Storage.Postgres/
 COPY src/server/Hostlight.Storage.ClickHouse/*.csproj Hostlight.Storage.ClickHouse/
 COPY src/server/Hostlight.ControlPlane/*.csproj Hostlight.ControlPlane/
 COPY src/server/Hostlight.Ingestion/*.csproj Hostlight.Ingestion/
+COPY src/server/Hostlight.Query/*.csproj Hostlight.Query/
 COPY src/server/Hostlight.Server/*.csproj Hostlight.Server/
 RUN dotnet restore Hostlight.Server/Hostlight.Server.csproj
 COPY src/server/ .
@@ -20,6 +31,7 @@ RUN dotnet publish Hostlight.Server/Hostlight.Server.csproj -c Release -o /app -
 FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled AS runtime
 WORKDIR /app
 COPY --from=build /app .
+COPY --from=web /web/dist ./wwwroot
 ENV ASPNETCORE_ENVIRONMENT=Production \
     ASPNETCORE_HTTP_PORTS= \
     DOTNET_gcServer=0 \

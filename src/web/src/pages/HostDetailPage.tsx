@@ -252,7 +252,7 @@ export function HostDetailPage() {
 /** Boot time from the uptime sample and its timestamp (render stays pure). */
 function bootedAt(sampleAt: string | null | undefined, uptime: number | null | undefined): string | undefined {
   if (!sampleAt || uptime == null) return undefined;
-  return `booted ${new Date(Date.parse(sampleAt) - uptime * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}`;
+  return `booted ${new Date(Date.parse(sampleAt) - uptime * 1000).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}`;
 }
 
 function fullest(host: Host | undefined): string | undefined {

@@ -70,10 +70,10 @@ public class SeriesMathTests
     private static long Ms(int seconds) => T0.AddSeconds(seconds).ToUnixTimeMilliseconds();
 
     private static BucketStats Gauge(ulong id, int bucketSec, double avg, double min = 0, double max = 0) =>
-        new(id, Ms(bucketSec), avg, min, max, avg, avg, Ms(bucketSec + 15));
+        new(id, Ms(bucketSec), avg, min, max, avg, avg, Ms(bucketSec + 15), avg, Ms(bucketSec + 15));
 
     private static BucketStats Counter(ulong id, int bucketSec, double last, int lastAtSec) =>
-        new(id, Ms(bucketSec), 0, 0, 0, 0, last, Ms(lastAtSec));
+        new(id, Ms(bucketSec), 0, 0, 0, 0, last, Ms(lastAtSec), last, Ms(lastAtSec));
 
     private static SeriesMeta Meta(ulong id, string metric, string type, params (string K, string V)[] labels) =>
         new(id, metric, type, "By", labels.ToDictionary(l => l.K, l => l.V));
@@ -95,7 +95,7 @@ public class SeriesMathTests
     public void Aggregation_selects_min_max_or_last()
     {
         var metas = new[] { Meta(1, "g", "gauge") };
-        var b = new BucketStats(1, Ms(0), Avg: 2, Min: 1, Max: 3, Sum: 6, Last: 2.5, LastTsMs: Ms(20));
+        var b = new BucketStats(1, Ms(0), Avg: 2, Min: 1, Max: 3, Sum: 6, Last: 2.5, LastTsMs: Ms(20), First: 1, FirstTsMs: Ms(5));
         Assert.Equal(1, SeriesMath.Build(Window, metas, [b], [], Aggregation.Min, 50).Series[0].Values[0]);
         Assert.Equal(3, SeriesMath.Build(Window, metas, [b], [], Aggregation.Max, 50).Series[0].Values[0]);
         Assert.Equal(2.5, SeriesMath.Build(Window, metas, [b], [], Aggregation.Last, 50).Series[0].Values[0]);
@@ -122,6 +122,25 @@ public class SeriesMathTests
     }
 
     [Fact]
+    public void Without_an_adjacent_bucket_the_rate_comes_from_samples_inside_the_bucket()
+    {
+        var metas = new[] { Meta(1, "c", "counter") };
+        var buckets = new[]
+        {
+            // First bucket of a new host: two samples 20 s apart, +400 B -> 20 B/s.
+            new BucketStats(1, Ms(0), 0, 0, 0, 0, Last: 1400, LastTsMs: Ms(25), First: 1000, FirstTsMs: Ms(5)),
+            // After a gap: one sample only -> no rate (never averaged across the gap).
+            Counter(1, 60, 9000, 65),
+        };
+        var s = SeriesMath.Build(Window, metas, buckets, [], Aggregation.Avg, 50).Series[0];
+        Assert.Equal(new double?[] { 20, null, null, null }, s.Values);
+
+        // Reset inside a bucket without an adjacent base (last < first) -> no rate rather than a wrong one.
+        var reset = new BucketStats(1, Ms(30), 0, 0, 0, 0, Last: 10, LastTsMs: Ms(55), First: 9500, FirstTsMs: Ms(35));
+        Assert.Empty(SeriesMath.Build(Window, metas, [reset], [], Aggregation.Avg, 50).Series);
+    }
+
+    [Fact]
     public void Counter_reset_counts_as_growth_from_zero()
     {
         var metas = new[] { Meta(1, "c", "counter") };
@@ -133,7 +152,7 @@ public class SeriesMathTests
     public void Delta_counters_become_per_second_rates()
     {
         var metas = new[] { Meta(1, "d", "delta_counter") };
-        var b = new BucketStats(1, Ms(30), 0, 0, 0, Sum: 90, 0, Ms(50));
+        var b = new BucketStats(1, Ms(30), 0, 0, 0, Sum: 90, 0, Ms(50), 0, Ms(35));
         Assert.Equal(3, SeriesMath.Build(Window, metas, [b], [], Aggregation.Avg, 50).Series[0].Values[1]);
     }
 

@@ -125,19 +125,63 @@ jobs:
           dotnet list Hostlight.slnx package --vulnerable --include-transitive | tee vuln.txt
           ! grep -q "has the following vulnerable packages" vuln.txt
 
-  e2e:
-    name: End-to-end (agent on runner -> Compose stack)
+  web:
+    name: Web UI (React)
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    needs: [agent, server]
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: src/web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: src/web/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: Vulnerable packages (runtime dependencies)
+        run: npm audit --omit=dev --audit-level=high
+
+  e2e:
+    name: End-to-end (agent on runner -> Compose stack -> browser)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    needs: [agent, server, web]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v5
         with:
           go-version-file: src/agent/go.mod
           cache-dependency-path: src/agent/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: src/web/package-lock.json
+      - name: Install web dependencies and Chromium
+        working-directory: src/web
+        run: |
+          npm ci --no-audit --no-fund
+          npx playwright install --with-deps chromium
       - name: Run end-to-end check
-        run: ./scripts/e2e.sh 45
+        run: ./scripts/e2e.sh 60
+        env:
+          E2E_SCREENSHOTS: ${{ github.workspace }}/e2e-screenshots
+      - name: Screenshots and Playwright report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-results
+          path: |
+            e2e-screenshots/
+            src/web/playwright-report/
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Server logs on failure
         if: failure()
         run: docker compose -f deploy/compose/compose.yaml logs --no-color server

@@ -1,20 +1,29 @@
 #!/usr/bin/env bash
-# End-to-end check: start the full stack with Docker Compose, enroll the agent
-# on this Linux host, let it report for a while, then verify in ClickHouse and
-# PostgreSQL that the host's metrics and inventory arrived.
+# End-to-end check of the whole product on this Linux host:
+#   1. start the full stack with Docker Compose (server image includes the web UI)
+#   2. browser test: a fresh install shows the "no hosts" state
+#   3. enroll and run the real agent on this host
+#   4. verify metrics and inventory in ClickHouse and PostgreSQL
+#   5. browser tests against the live dashboard (all charts, all time ranges)
+#   6. stop ClickHouse, then PostgreSQL: API and UI degrade as designed and recover
+#   7. record resource usage
 #
-# Usage: scripts/e2e.sh [seconds-to-run-agent]   (default 40)
-# Env:   COMPOSE_EXTRA=-f path/to/override.yaml   extra compose files
-#        E2E_KEEP=1                               leave the stack running
+# Usage: scripts/e2e.sh [seconds-to-run-agent-before-checks]   (default 60)
+# Env:   COMPOSE_EXTRA="-f path/to/override.yaml"   extra compose files
+#        E2E_KEEP=1                                  leave the stack running
+#        E2E_SKIP_UI=1                               skip the browser tests
+#        E2E_SCREENSHOTS=/path                       save dashboard screenshots
 set -euo pipefail
 
-run_for="${1:-40}"
+run_for="${1:-60}"
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 compose_dir="${root}/deploy/compose"
+web="${root}/src/web"
 # shellcheck disable=SC2086
 dc() { docker compose -f "${compose_dir}/compose.yaml" ${COMPOSE_EXTRA:-} "$@"; }
 work="$(mktemp -d)"
 agent_pid=""
+base="http://127.0.0.1:8080"
 
 cleanup() {
   [[ -n "${agent_pid}" ]] && kill "${agent_pid}" 2>/dev/null || true
@@ -23,11 +32,34 @@ cleanup() {
 }
 trap cleanup EXIT
 
+ui() {
+  [[ "${E2E_SKIP_UI:-0}" == "1" ]] && return 0
+  (cd "${web}" && E2E_PHASE="$1" E2E_HOST_NAME="${host}" HOSTLIGHT_URL="${base}" npx playwright test)
+}
+
+wait_ready() {
+  for _ in $(seq 1 60); do
+    if [[ "$(curl -s -o /dev/null -w '%{http_code}' "${base}/readyz")" == "200" ]]; then return 0; fi
+    sleep 2
+  done
+  echo "server did not become ready"; return 1
+}
+
+[[ -n "${E2E_SCREENSHOTS:-}" ]] && mkdir -p "${E2E_SCREENSHOTS}"
 "${root}/scripts/dev-env.sh" >/dev/null
 set -a; . "${compose_dir}/.env"; set +a
+host="$(cat /proc/sys/kernel/hostname)"
+
+if [[ "${E2E_SKIP_UI:-0}" != "1" && ! -d "${web}/node_modules" ]]; then
+  (cd "${web}" && npm ci --no-audit --no-fund)
+fi
 
 echo "==> Starting the stack"
 dc up -d --build --wait --wait-timeout 300
+wait_ready
+
+echo "==> UI on a fresh install"
+ui empty
 
 echo "==> Building the agent"
 (cd "${root}/src/agent" && CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=e2e" -o "${work}/hostlight-agent" ./cmd/hostlight-agent)
@@ -36,42 +68,86 @@ echo "==> Creating an enrollment token"
 token="$(dc exec -T server /app/hostlight-server enrollment-token create --ttl 30m --max-uses 1 --description e2e 2>/dev/null | tail -n1)"
 [[ "${token}" == hlet_* ]] || { echo "token creation failed"; exit 1; }
 
-echo "==> Running the agent for ${run_for}s"
-HOSTLIGHT_SERVER_URL=http://127.0.0.1:8080 HOSTLIGHT_INSECURE=true HOSTLIGHT_INTERVAL=5s \
+echo "==> Running the agent (checks start after ${run_for}s)"
+HOSTLIGHT_SERVER_URL="${base}" HOSTLIGHT_INSECURE=true HOSTLIGHT_INTERVAL=5s \
 HOSTLIGHT_ENROLLMENT_TOKEN="${token}" HOSTLIGHT_STATE_DIR="${work}/state" \
   "${work}/hostlight-agent" run >"${work}/agent.log" 2>&1 &
 agent_pid=$!
 sleep "${run_for}"
-kill -TERM "${agent_pid}"
-wait "${agent_pid}" || { echo "agent exited with an error"; cat "${work}/agent.log"; exit 1; }
-agent_pid=""
-cat "${work}/agent.log"
+kill -0 "${agent_pid}" || { echo "agent died"; cat "${work}/agent.log"; exit 1; }
 
 ch() { dc exec -T clickhouse clickhouse-client --user hostlight --password "${CLICKHOUSE_PASSWORD}" --database hostlight --query "$1"; }
-host="$(cat /proc/sys/kernel/hostname)"
+agent_id="$(dc exec -T postgres psql -U hostlight -d hostlight -Atc "SELECT id FROM agents WHERE host_name = '${host}' AND revoked_at IS NULL")"
+[[ -n "${agent_id}" ]] || { echo "agent not in inventory"; exit 1; }
 
-echo "==> Samples per metric for host ${host}"
+echo "==> Samples per metric for host ${host} (agent ${agent_id})"
 ch "SELECT s.metric_name, count() AS samples, uniqExact(s.series_id) AS series
     FROM metric_samples s
-    WHERE s.series_id IN (SELECT series_id FROM metric_series WHERE labels['host.name'] = '${host}')
+    WHERE s.series_id IN (SELECT series_id FROM metric_series WHERE labels['hostlight.agent.id'] = '${agent_id}')
     GROUP BY s.metric_name ORDER BY s.metric_name FORMAT PrettyCompactMonoBlock"
 
 missing=0
-for m in system.cpu.utilization system.cpu.time system.cpu.load_average.1m system.memory.usage system.paging.usage \
-  system.filesystem.usage system.disk.io system.network.io system.uptime hostlight.agent.memory.rss hostlight.agent.export.points; do
-  n="$(ch "SELECT count() FROM metric_samples WHERE metric_name = '${m}' AND series_id IN (SELECT series_id FROM metric_series WHERE labels['host.name'] = '${host}')")"
+for m in system.cpu.utilization system.cpu.time system.cpu.load_average.1m system.cpu.load_average.5m system.cpu.load_average.15m \
+  system.memory.usage system.memory.limit system.paging.usage system.filesystem.usage system.filesystem.utilization \
+  system.disk.io system.disk.operations system.network.io system.network.packets system.uptime \
+  hostlight.agent.memory.rss hostlight.agent.export.points; do
+  n="$(ch "SELECT count() FROM metric_samples WHERE metric_name = '${m}' AND series_id IN (SELECT series_id FROM metric_series WHERE labels['hostlight.agent.id'] = '${agent_id}')")"
   if [[ "${n}" -lt 1 ]]; then echo "MISSING: ${m}"; missing=1; fi
 done
 
 dupes="$(ch "SELECT count() FROM (SELECT series_id, ts, count() c FROM metric_samples GROUP BY series_id, ts HAVING c > 1)")"
 echo "Duplicate (series, timestamp) pairs: ${dupes}"
 
+# ADR-015: no unstable attributes (OS release, kernel, agent version) in series labels.
+unstable="$(ch "SELECT count() FROM metric_series WHERE hasAny(mapKeys(labels), ['os.version','os.description','host.kernel','service.version','hostlight.agent.version'])")"
+echo "Series with unstable identity labels: ${unstable}"
+
+echo "==> Query API"
+curl -fsS "${base}/api/v1/hosts" | python3 -c "import json,sys; d=json.load(sys.stdin); h=[x for x in d['hosts'] if x['host_name']=='${host}'][0]; print('status', h['status'], 'cpu', h['summary']['cpu_utilization'], 'mem', h['summary']['memory_utilization']); assert h['status']=='online' and h['summary']['cpu_utilization'] is not None"
+for r in 15m 1h 6h 24h 7d; do
+  curl -fsS "${base}/api/v1/hosts/${agent_id}/timeseries?metric=system.network.io&group_by=network.io.direction&range=${r}" \
+    | python3 -c "import json,sys; d=json.load(sys.stdin); n=sum(v is not None for s in d['series'] for v in s['values']); print('${r}: step', d['step_seconds'], 's, points with data', n); assert n>0"
+done
+
+echo "==> UI against the live agent"
+ui live
+
+echo "==> Failure: ClickHouse stopped"
+dc stop clickhouse >/dev/null
+code="$(curl -s -o /dev/null -w '%{http_code}' "${base}/api/v1/hosts/${agent_id}/timeseries?metric=system.cpu.utilization&range=1h")"
+echo "timeseries while ClickHouse is down: HTTP ${code}"
+[[ "${code}" == "503" ]] || { echo "expected 503"; exit 1; }
+curl -fsS "${base}/api/v1/hosts" | python3 -c "import json,sys; d=json.load(sys.stdin); print('hosts while ClickHouse is down: metrics_available', d['metrics_available'], len(d['hosts']), 'hosts'); assert not d['metrics_available'] and d['hosts']"
+ui clickhouse-down
+dc start clickhouse >/dev/null
+wait_ready
+sleep 15
+curl -fsS "${base}/api/v1/hosts/${agent_id}/timeseries?metric=system.cpu.utilization&range=15m" >/dev/null && echo "recovered: chart queries answer 200 again"
+
+echo "==> Failure: PostgreSQL stopped"
+dc stop postgres >/dev/null
+read -r code secs < <(curl -s -o /dev/null -w '%{http_code} %{time_total}' --max-time 90 "${base}/api/v1/hosts")
+echo "host list while PostgreSQL is down: HTTP ${code} after ${secs}s"
+[[ "${code}" == "503" ]] || { echo "expected 503"; exit 1; }
+dc start postgres >/dev/null
+wait_ready
+curl -fsS "${base}/api/v1/hosts" >/dev/null && echo "recovered: host list answers 200 again"
+
+echo "==> Resource usage"
+docker stats --no-stream --format 'table {{.Name}}\t{{.CPUPerc}}\t{{.MemUsage}}'
+ps -o rss=,pcpu=,etime= -p "${agent_pid}" | awk '{printf "agent: RSS %.1f MiB, CPU %s%% (lifetime average), up %s\n", $1/1024, $2, $3}'
+
+kill -TERM "${agent_pid}"
+wait "${agent_pid}" || { echo "agent exited with an error"; cat "${work}/agent.log"; exit 1; }
+agent_pid=""
+tail -n 5 "${work}/agent.log"
+
 echo "==> Agent inventory (PostgreSQL)"
 dc exec -T server /app/hostlight-server agents list
 heartbeat="$(dc exec -T postgres psql -U hostlight -d hostlight -Atc "SELECT count(*) FROM agents WHERE host_name = '${host}' AND last_heartbeat_at IS NOT NULL AND revoked_at IS NULL")"
 
-if [[ "${missing}" -ne 0 || "${dupes}" -ne 0 || "${heartbeat}" -ne 1 ]]; then
-  echo "E2E FAILED (missing=${missing} dupes=${dupes} heartbeat_rows=${heartbeat})"
+if [[ "${missing}" -ne 0 || "${dupes}" -ne 0 || "${heartbeat}" -ne 1 || "${unstable}" -ne 0 ]]; then
+  echo "E2E FAILED (missing=${missing} dupes=${dupes} heartbeat_rows=${heartbeat} unstable_labels=${unstable})"
   exit 1
 fi
 echo "E2E PASSED"

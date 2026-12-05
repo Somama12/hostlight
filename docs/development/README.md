@@ -5,7 +5,7 @@
 * .NET 10 SDK (version floor in `global.json`)
 * Go (version in `src/agent/go.mod`)
 * Docker with Compose v2 (integration tests use Testcontainers)
-* Node.js LTS and pnpm (from M2, for the web app)
+* Node.js 22 LTS with npm (web app in `src/web`)
 
 ## Layout
 
@@ -13,6 +13,7 @@
 |---|---|
 | `src/agent/` | Go agent. Tests live next to the code; fixture `/proc` trees in `internal/procfs/testdata/`. |
 | `src/server/` | ASP.NET Core server, solution `Hostlight.slnx`. |
+| `src/web/` | React + TypeScript + Vite dashboard; Vitest unit tests in `src/`, Playwright tests in `e2e/`. |
 | `tests/server/` | `Hostlight.UnitTests` and `Hostlight.IntegrationTests` (real PostgreSQL and ClickHouse in containers). |
 | `deploy/compose/` | `compose.yaml` (full stack), `compose.dev.yaml` (databases only). |
 | `deploy/docker/` | `server.Dockerfile` (build context: repository root). |
@@ -59,16 +60,34 @@ Schema changes: PostgreSQL through EF Core migrations
 after `dotnet tool restore`); ClickHouse through a new numbered file in
 `Hostlight.Storage.ClickHouse/Migrations/`. Both are applied at server start.
 
+## Web UI
+
+```bash
+cd src/web
+npm ci
+npm run dev          # http://127.0.0.1:5173, proxies /api to the server on :8080 (HOSTLIGHT_API_URL to change)
+npm run lint && npm run typecheck && npm test
+npm run build        # dist/, copied into the server image as wwwroot
+```
+
+Charts use uPlot. Colors, spacing and type come from `src/styles/tokens.css`,
+which mirrors `context/theme.md`. The dashboard has no mock data: run a server
+and an agent (below) to see something.
+
 ## End to end
 
 ```bash
-./scripts/e2e.sh 40
+./scripts/e2e.sh 60
 ```
 
-Builds the server image, starts the full stack, enrolls and runs the agent on
-this Linux machine for 40 seconds, then checks metrics in ClickHouse, the
-inventory and heartbeat in PostgreSQL, and that no sample is duplicated. CI runs
-the same script.
+Builds the server image (with the web UI), starts the full stack, checks the
+empty dashboard in a browser, enrolls and runs the agent on this Linux machine,
+checks metrics in ClickHouse and the inventory in PostgreSQL (no duplicates, no
+unstable identity labels), runs the Playwright dashboard tests against the live
+data for every time range, stops ClickHouse to check the degraded API and UI,
+starts it again, and prints resource usage. Set `E2E_SCREENSHOTS=dir` to save
+screenshots. Playwright needs Chromium (`npx playwright install chromium`).
+CI runs the same script.
 
 ## Development databases
 

@@ -1,8 +1,13 @@
-# Allowlist: the server image needs only the .NET build files and src/server.
+# Allowlist: the server image needs the .NET build files, src/server and src/web.
 *
 !global.json
 !Directory.Build.props
 !Directory.Packages.props
 !src/server/
+!src/web/
+**/node_modules/
+**/dist/
+**/playwright-report/
+**/test-results/
 **/bin/
 **/obj/

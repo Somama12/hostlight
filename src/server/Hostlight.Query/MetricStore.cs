@@ -71,14 +71,15 @@ public sealed class ClickHouseMetricStore(ClickHouseClient client) : IMetricStor
         }
         const string sql = """
             SELECT series_id,
-                   intDiv(toUnixTimestamp64Milli(ts), {step:Int64}) * {step:Int64} AS bucket,
-                   avg(value), min(value), max(value), sum(value),
-                   argMax(value, ts), toUnixTimestamp64Milli(max(ts))
+                    intDiv(toUnixTimestamp64Milli(ts), {step:Int64}) * {step:Int64} AS bucket,
+                    avg(value), min(value), max(value), sum(value),
+                    argMax(value, ts), toUnixTimestamp64Milli(max(ts)),
+                    argMin(value, ts), toUnixTimestamp64Milli(min(ts))
             FROM metric_samples
             WHERE tenant_id = {tenant:String}
-              AND metric_name IN {metrics:Array(String)}
-              AND series_id IN {ids:Array(UInt64)}
-              AND ts >= fromUnixTimestamp64Milli({from:Int64}) AND ts < fromUnixTimestamp64Milli({to:Int64})
+                AND metric_name IN {metrics:Array(String)}
+                AND series_id IN {ids:Array(UInt64)}
+                AND ts >= fromUnixTimestamp64Milli({from:Int64}) AND ts < fromUnixTimestamp64Milli({to:Int64})
             GROUP BY series_id, bucket
             ORDER BY series_id, bucket
             """;
@@ -91,7 +92,7 @@ public sealed class ClickHouseMetricStore(ClickHouseClient client) : IMetricStor
             ["from"] = rangeStart.ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture),
             ["to"] = rangeEnd.ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture),
         }, Limits, ct).ConfigureAwait(false);
-        return [.. rows.Select(r => new BucketStats(r[0].GetUInt64(), r[1].GetInt64(), Num(r[2]), Num(r[3]), Num(r[4]), Num(r[5]), Num(r[6]), r[7].GetInt64()))];
+        return [.. rows.Select(r => new BucketStats(r[0].GetUInt64(), r[1].GetInt64(), Num(r[2]), Num(r[3]), Num(r[4]), Num(r[5]), Num(r[6]), r[7].GetInt64(), Num(r[8]), r[9].GetInt64()))];
     }
 
     public async Task<IReadOnlyList<LatestValue>> ReadLatestAsync(string tenantId, IReadOnlyList<string> agentIds, IReadOnlyList<string> metrics,
@@ -108,7 +109,7 @@ public sealed class ClickHouseMetricStore(ClickHouseClient client) : IMetricStor
                 SELECT series_id, any(metric_name) AS metric, any(labels) AS lbls
                 FROM metric_series
                 WHERE tenant_id = {tenant:String} AND metric_name IN {metrics:Array(String)}
-                  AND labels[{agent_label:String}] IN {agents:Array(String)}
+                    AND labels[{agent_label:String}] IN {agents:Array(String)}
                 GROUP BY series_id
             )
             SELECT lbls[{agent_label:String}], metric, lbls, l.v, l.t
@@ -117,8 +118,8 @@ public sealed class ClickHouseMetricStore(ClickHouseClient client) : IMetricStor
                 SELECT series_id, argMax(value, ts) AS v, toUnixTimestamp64Milli(max(ts)) AS t
                 FROM metric_samples
                 WHERE tenant_id = {tenant:String} AND metric_name IN {metrics:Array(String)}
-                  AND series_id IN (SELECT series_id FROM series)
-                  AND ts >= fromUnixTimestamp64Milli({since:Int64})
+                    AND series_id IN (SELECT series_id FROM series)
+                    AND ts >= fromUnixTimestamp64Milli({since:Int64})
                 GROUP BY series_id
             ) AS l
             INNER JOIN series USING (series_id)
