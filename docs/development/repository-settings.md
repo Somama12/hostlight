@@ -1,13 +1,17 @@
 # Repository settings
 
-Recommended GitHub settings, applied after the repository is created.
+GitHub settings for `Somama12/hostlight`. Everything below was applied on
+2026-12-05 unless marked otherwise.
 
-## Branch protection for `main` (ruleset)
+## Branch protection for `main`
+
+Applied as a classic branch protection rule. Moving it to a repository ruleset is optional.
+
 
 * Require a pull request before merging, with 1 approving review once there is
   more than one maintainer (a solo maintainer cannot approve their own PR; until
   then require the PR but 0 approvals).
-* Dismiss stale approvals when new commits are pushed.
+* Dismiss stale approvals when new commits are pushed (turn on together with required approvals).
 * Require status checks to pass: `Markdown lint`, `EditorConfig`, `Secret scan`,
   plus each component's build and test job as it is added.
 * Require branches to be up to date before merging.
@@ -21,7 +25,7 @@ Recommended GitHub settings, applied after the repository is created.
 * Automatically delete head branches.
 * Enable private vulnerability reporting, Dependabot alerts and security
   updates, secret scanning and push protection.
-* Issues on, Discussions on (Q&A), Wiki off (docs live in the repo).
+* Issues on, Wiki off (docs live in the repo). Discussions: not enabled yet.
 
 ## Labels
 

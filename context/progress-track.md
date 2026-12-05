@@ -12,9 +12,9 @@ Last updated: 2026-12-05
 |---|---|
 | Project stage | Foundation |
 | Current milestone | M0 |
-| Overall status | In progress: foundation files ready, waiting for confirmation to publish |
+| Overall status | Foundation published; M1 (agent + host metrics ingestion) starting |
 | Code written | None (configuration and documentation only) |
-| Published | Nothing. No GitHub repository exists yet. |
+| Published | https://github.com/Somama12/hostlight (public since 2026-12-05) |
 
 ### Decisions (approved by the maintainer, 2026-12-05)
 
@@ -75,9 +75,18 @@ Last updated: 2026-12-05
 - [x] Local validation: markdownlint-cli2 0 issues; actionlint 0 issues;
       editorconfig-checker 0 issues; 3 Mermaid diagrams render; gitleaks: see
       M0 report. The CI workflow has not run on GitHub yet.
-- [ ] Public GitHub repository created and configured (waiting for confirmation)
-- [ ] First CI run on GitHub passes
-- [ ] Branch protection ruleset applied on `main`
+- [x] Public GitHub repository created and configured (2026-12-05)
+  - Created private, foundation commit `e7755a0` pushed, made public after CI passed.
+  - Topics, squash-only merges, auto-delete head branches, wiki off, labels.
+  - Private vulnerability reporting, dependency graph, Dependabot alerts and
+    security updates, secret scanning and push protection enabled.
+- [x] First CI run on GitHub passes (run 47478129526: Markdown lint, EditorConfig,
+      Secret scan, Dev stack all green; dev stack ran with the full 262,144
+      open-file limit; idle memory ClickHouse 98 MiB, PostgreSQL 27 MiB)
+- [x] Branch protection on `main` (classic rule): PR required (0 approvals while
+      there is one maintainer), the 4 CI checks required and up to date,
+      conversation resolution, linear history, no force pushes or deletion.
+      Admins can still bypass.
 - [ ] .NET 10 SDK installed in the dev environment
 - [ ] Solution skeleton: server projects, agent module, web app, each with one
       passing test and wired into CI
@@ -155,3 +164,5 @@ Last updated: 2026-12-05
 
 - 2026-12-05: Initial tracker created during M0 foundation work.
 - 2026-12-05: Decisions approved, renamed to Hostlight, dev stack added and validated.
+- 2026-12-05: Repository published and configured; M0 foundation complete except the
+  solution skeleton, which M1 will create.
