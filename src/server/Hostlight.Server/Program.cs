@@ -1,7 +1,9 @@
 using System.Text.Json;
 using System.Threading.RateLimiting;
 using Hostlight.ControlPlane;
+using Hostlight.Domain;
 using Hostlight.Ingestion;
+using Hostlight.Query;
 using Hostlight.Server;
 using Hostlight.Storage.ClickHouse;
 using Hostlight.Storage.Postgres;
@@ -27,6 +29,8 @@ builder.Services.AddHostlightPostgres(pgConnection);
 builder.Services.AddHostlightClickHouse(config);
 builder.Services.AddScoped<AgentService>();
 builder.Services.AddSingleton<AgentAuthenticator>();
+builder.Services.AddScoped<IHostInventory, HostInventory>();
+builder.Services.AddHostlightQuery();
 builder.Services.AddHostlightIngestion(config);
 builder.Services.AddHealthChecks()
     .AddCheck<PostgresHealthCheck>("postgres", tags: ["ready"])
@@ -61,6 +65,7 @@ app.UseRateLimiter();
 app.MapHealthChecks("/healthz", new() { Predicate = _ => false });
 app.MapHealthChecks("/readyz", new() { Predicate = c => c.Tags.Contains("ready") });
 app.MapAgentEndpoints();
+app.MapQueryEndpoints();
 app.MapOtlpHttp();
 app.MapGrpcService<OtlpGrpcService>();
 

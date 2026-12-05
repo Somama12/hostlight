@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
+using System.Text.Json;
 using Microsoft.Extensions.Options;
 
 namespace Hostlight.Storage.ClickHouse;
@@ -54,6 +55,73 @@ public sealed class ClickHouseClient
         using var content = new StringContent(sql, Encoding.UTF8, "text/plain");
         using var resp = await SendAsync(query, content, ct).ConfigureAwait(false);
         return await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Runs a read-only SELECT and returns its rows. The statement must not carry a
+    /// FORMAT clause; rows come back as JSONCompactEachRow (one JSON array per line).
+    /// Settings such as max_execution_time are passed per request; readonly=2 makes
+    /// the server refuse any write while still accepting those settings.
+    /// </summary>
+    public async Task<IReadOnlyList<JsonElement>> QueryRowsAsync(string sql, IReadOnlyDictionary<string, string>? parameters,
+        IReadOnlyDictionary<string, string>? settings, CancellationToken ct)
+    {
+        var query = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["database"] = _options.Database,
+            ["readonly"] = "2",
+            ["default_format"] = "JSONCompactEachRow",
+            ["output_format_json_quote_64bit_integers"] = "0",
+            ["output_format_json_quote_denormals"] = "0",
+        };
+        if (settings is not null)
+        {
+            foreach (var (k, v) in settings)
+            {
+                query[k] = v;
+            }
+        }
+        if (parameters is not null)
+        {
+            foreach (var (k, v) in parameters)
+            {
+                query["param_" + k] = v;
+            }
+        }
+        using var content = new StringContent(sql, Encoding.UTF8, "text/plain");
+        using var resp = await SendAsync(query, content, ct).ConfigureAwait(false);
+        var rows = new List<JsonElement>();
+        using var stream = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+        using var reader = new StreamReader(stream, Encoding.UTF8);
+        while (await reader.ReadLineAsync(ct).ConfigureAwait(false) is { } line)
+        {
+            if (line.Length == 0)
+            {
+                continue;
+            }
+            using var doc = JsonDocument.Parse(line);
+            rows.Add(doc.RootElement.Clone());
+        }
+        return rows;
+    }
+
+    /// <summary>
+    /// Formats strings as a ClickHouse Array(String) parameter value, e.g. ['a','b'].
+    /// Only plain identifiers are accepted (letters, digits and . _ - : /), so no
+    /// escaping rules are involved; anything else is a caller bug.
+    /// </summary>
+    public static string ArrayParam(IEnumerable<string> values)
+    {
+        ArgumentNullException.ThrowIfNull(values);
+        var list = values.ToList();
+        foreach (var v in list)
+        {
+            if (v.Length == 0 || !v.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-' or ':' or '/'))
+            {
+                throw new ArgumentException($"'{v}' is not a plain identifier and cannot be used in an array parameter.", nameof(values));
+            }
+        }
+        return "[" + string.Join(',', list.Select(v => "'" + v + "'")) + "]";
     }
 
     /// <summary>

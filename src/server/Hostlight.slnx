@@ -6,6 +6,7 @@
   <Project Path="Hostlight.ControlPlane/Hostlight.ControlPlane.csproj" />
   <Project Path="Hostlight.Domain/Hostlight.Domain.csproj" />
   <Project Path="Hostlight.Ingestion/Hostlight.Ingestion.csproj" />
+  <Project Path="Hostlight.Query/Hostlight.Query.csproj" />
   <Project Path="Hostlight.Server/Hostlight.Server.csproj" />
   <Project Path="Hostlight.Storage.ClickHouse/Hostlight.Storage.ClickHouse.csproj" />
   <Project Path="Hostlight.Storage.Postgres/Hostlight.Storage.Postgres.csproj" />

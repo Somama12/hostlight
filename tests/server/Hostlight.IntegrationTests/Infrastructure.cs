@@ -44,13 +44,14 @@ public sealed class Databases : IAsyncLifetime
 }
 
 /// <summary>The real server in-process, wired to the test containers.</summary>
-public sealed class HostlightApp(Databases db, string clickHouseDatabase, Uri? clickHouseUrlOverride = null, bool migrate = true)
+public sealed class HostlightApp(Databases db, string clickHouseDatabase, Uri? clickHouseUrlOverride = null, bool migrate = true,
+    string? postgresOverride = null)
     : WebApplicationFactory<Program>
 {
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
-        builder.UseSetting("ConnectionStrings:Postgres", db.Postgres.GetConnectionString());
+        builder.UseSetting("ConnectionStrings:Postgres", postgresOverride ?? db.Postgres.GetConnectionString());
         builder.UseSetting("ClickHouse:Url", (clickHouseUrlOverride ?? db.ClickHouseUrl).ToString());
         builder.UseSetting("ClickHouse:User", "clickhouse");
         builder.UseSetting("ClickHouse:Password", "clickhouse");
