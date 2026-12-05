@@ -9,7 +9,7 @@
 > Implemented so far (M1): the Linux agent, agent enrollment, OTLP metrics
 > ingestion and ClickHouse storage. Sections marked *(planned)* are not built yet.
 
-Last updated: 2026-12-05 · Stage: M1 (agent and metrics ingestion implemented, in review)
+Last updated: 2026-12-05 · Stage: M1 (agent and metrics ingestion merged to `main`)
 
 ---
 

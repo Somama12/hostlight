@@ -11,10 +11,10 @@ Last updated: 2026-12-05 (M1)
 | | |
 |---|---|
 | Project stage | Building the MVP |
-| Current milestone | M1 (agent and metrics ingestion): implemented, in review |
-| Overall status | Linux agent reports host metrics end to end into ClickHouse; pull request open, waiting for the maintainer's review before merging to `main` |
+| Current milestone | M1 (agent and metrics ingestion): merged to `main` |
+| Overall status | Linux agent reports host metrics end to end into ClickHouse; M1 merged to `main` (PR #5); ADR-013, ADR-014 and ADR-015 still proposed |
 | Code written | Go agent (`src/agent`), ASP.NET Core server (`src/server`), tests (`tests/server`, Go tests next to code), Compose stack, server image, CI |
-| Published | Public GitHub repository `somama12/hostlight`; M1 work on branch `claude/project-thread-lg1opo` |
+| Published | <https://github.com/Somama12/hostlight> (public since 2026-12-05) |
 
 ### Decisions (approved by the maintainer, 2026-12-05)
 
@@ -83,9 +83,18 @@ Last updated: 2026-12-05 (M1)
 - [x] Local validation: markdownlint-cli2 0 issues; actionlint 0 issues;
       editorconfig-checker 0 issues; 3 Mermaid diagrams render; gitleaks: see
       M0 report. The CI workflow has not run on GitHub yet.
-- [x] GitHub repository created and public (`somama12/hostlight`); settings handled in a separate thread
-- [ ] First CI run on GitHub passes
-- [ ] Branch protection ruleset applied on `main`
+- [x] Public GitHub repository created and configured (2026-12-05)
+  - Created private, foundation commit `e7755a0` pushed, made public after CI passed.
+  - Topics, squash-only merges, auto-delete head branches, wiki off, labels.
+  - Private vulnerability reporting, dependency graph, Dependabot alerts and
+    security updates, secret scanning and push protection enabled.
+- [x] First CI run on GitHub passes (run 47478129526: Markdown lint, EditorConfig,
+      Secret scan, Dev stack all green; dev stack ran with the full 262,144
+      open-file limit; idle memory ClickHouse 98 MiB, PostgreSQL 27 MiB)
+- [x] Branch protection on `main` (classic rule): PR required (0 approvals while
+      there is one maintainer), the 4 CI checks required and up to date,
+      conversation resolution, linear history, no force pushes or deletion.
+      Admins can still bypass.
 - [x] .NET 10 SDK installed in the cloud workspace (10.0.115 from the Ubuntu
       archive; `dotnet-install.sh` hosts are blocked there)
 - [~] Solution skeleton: server projects and agent module with tests, wired
@@ -94,7 +103,7 @@ Last updated: 2026-12-05 (M1)
 
 ## M1 - Agent and metrics ingestion
 
-Status: implemented on branch `claude/project-thread-lg1opo`, in review.
+Status: merged to `main` (PR #5, 2026-12-05).
 All results below are from runs on 2026-12-05 in the cloud workspace (Ubuntu
 24.04 VM, 4 vCPU, 15.7 GiB) unless stated.
 
@@ -198,4 +207,7 @@ All results below are from runs on 2026-12-05 in the cloud workspace (Ubuntu
 
 - 2026-12-05: Initial tracker created during M0 foundation work.
 - 2026-12-05: Decisions approved, renamed to Hostlight, dev stack added and validated.
+- 2026-12-05: Repository published and configured; M0 foundation complete except the
+  solution skeleton, which M1 will create.
 - 2026-12-05: M1 implemented: agent, enrollment, OTLP ingestion, ClickHouse storage, e2e and CI.
+- 2026-12-05: M1 merged to `main` (PR #5); Dependabot Actions bumps merged (PRs #1-#3).

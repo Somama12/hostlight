@@ -3,7 +3,7 @@
 > WHAT we are building and WHY. For HOW, see `system-design.md`. For status,
 > see `progress-track.md`.
 
-Last updated: 2026-12-05 · Stage: M1 (agent and metrics ingestion implemented, in review)
+Last updated: 2026-12-05 · Stage: M1 (agent and metrics ingestion merged to `main`)
 
 ## Product name
 
@@ -202,7 +202,7 @@ true to the code.
 
 ## Current development stage
 
-**M1, agent and metrics ingestion: implemented, in review.** The Go agent
+**M1, agent and metrics ingestion: merged to `main`.** The Go agent
 collects CPU, memory, swap, load, filesystem, disk, network, uptime and its own
 health on Linux, enrolls with a one-time token, and sends OTLP to the ASP.NET
 Core server, which authenticates it, validates the data and stores it in
