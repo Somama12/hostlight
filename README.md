@@ -31,11 +31,15 @@ in minutes, built on OpenTelemetry.
   memory, disk almost full, disk full), your own rules on any host signal or
   gauge metric, notifications by email, Slack, Microsoft Teams or webhook when
   an alert fires and when it resolves, silences, and 30 days of alert history
-* Query API (`/api/v1/hosts...`, `/api/v1/alerts...`) used by the dashboard,
-  available only to signed-in users
+* Logs from files and journald: search with filters, volume chart and live tail
+* Query API (`/api/v1/hosts...`, `/api/v1/logs...`, `/api/v1/alerts...`) used by
+  the dashboard, available only to signed-in users
+* Agent packages (`.deb`, `.rpm`, tarball) with an install script, and
+  backup and restore scripts
 
-Next: log management. See the
-roadmap in [`context/progress-track.md`](context/progress-track.md).
+Next: the v0.1 release ([status](docs/release/v0.1-status.md),
+[known limitations](docs/release/v0.1-known-limitations.md)). Roadmap:
+[`context/progress-track.md`](context/progress-track.md).
 
 ## Install
 
@@ -109,9 +113,10 @@ HOSTLIGHT_ENROLLMENT_TOKEN=hlet_... HOSTLIGHT_STATE_DIR=/tmp/hostlight-agent \
 ./hostlight-agent run
 ```
 
-For a permanent install as a systemd service, and for agents on other machines
-(they need HTTPS in front of the server), follow
-[`docs/deployment/`](docs/deployment/README.md).
+For a permanent install as a systemd service (packages and `install-agent.sh`),
+and for agents on other machines (they need HTTPS in front of the server),
+follow [`docs/deployment/install.md`](docs/deployment/install.md). Back up with
+`scripts/backup.sh` ([guide](docs/deployment/backup-restore.md)).
 
 ### 5. Use the dashboard
 
@@ -150,7 +155,12 @@ from the log can create one. Design: ADR-016 in
 
 | | |
 |---|---|
-| Deployment | [`docs/deployment/`](docs/deployment/README.md) |
+| Install | [`docs/deployment/install.md`](docs/deployment/install.md) |
+| Backup and restore | [`docs/deployment/backup-restore.md`](docs/deployment/backup-restore.md) |
+| Deployment reference | [`docs/deployment/`](docs/deployment/README.md) |
+| Security review | [`docs/security/review-v0.1.md`](docs/security/review-v0.1.md) |
+| Release | [`CHANGELOG.md`](CHANGELOG.md), [`docs/release/`](docs/release/checklist.md) |
+| Benchmarks | [`bench/`](bench/README.md) |
 | API | [`docs/api/`](docs/api/README.md) |
 | Development | [`docs/development/`](docs/development/README.md) |
 | Product overview | [`context/project-overview.md`](context/project-overview.md) |

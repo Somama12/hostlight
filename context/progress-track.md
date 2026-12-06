@@ -4,14 +4,14 @@
 > tests and documentation are all satisfactory. Status markers:
 > `[ ]` not started · `[~]` in progress · `[!]` blocked · `[x]` done.
 
-Last updated: 2026-12-06 (M3)
+Last updated: 2026-12-06 (M5)
 
 ## Current status
 
 | | |
 |---|---|
 | Project stage | Building the MVP |
-| Current milestone | M3 (logs): built and verified; ADR-018 proposed. M4 (alerting) merged before it |
+| Current milestone | M5 (v0.1 release readiness): security fixes, packages, installer, backup and restore done; benchmarks paused; ADR-018 proposed |
 | Overall status | Agent to dashboard works end to end behind sign-in, with alert rules on host metrics, notifications by email, Slack, Teams and webhook, silences and alert history, and log collection from files and journald with search and live tail; ADR-013 to ADR-017 accepted, ADR-018 proposed |
 | Code written | Go agent (`src/agent`), ASP.NET Core server (`src/server`) with Query module and user accounts, alerting module (`Hostlight.Alerting`), log ingestion, search and live tail, React dashboard (`src/web`), tests (`tests/server`, Go and web tests next to code, Playwright in `src/web/e2e`), Compose stack, server image with UI, CI |
 | Published | <https://github.com/Somama12/hostlight> (private since 2026-12-06, at the maintainer's request) |
@@ -50,9 +50,8 @@ Last updated: 2026-12-06 (M3)
 5. **Authentication:** built in M2.1 (ADR-016, accepted 2026-12-06). Still missing:
    API keys for automation, audit log, OIDC (M7).
 6. **Repository visibility:** private since 2026-12-06 at the maintainer's request.
-7. **Alerting (M4):** ADR-017 accepted 2026-12-06. Still missing:
-   an allowlist or block of private addresses for webhook targets (SSRF; admins
-   only can set them today), repeat notifications for long-firing alerts,
+7. **Alerting (M4):** ADR-017 accepted 2026-12-06. Private-address protection
+   for webhook targets done in M5. Still missing: repeat notifications for long-firing alerts,
    grouping of several alerts into one message. Back up `HOSTLIGHT_SECRET_KEY`:
    without it, stored channel secrets cannot be decrypted.
 8. **Logs (M3):** ADR-018 proposed, needs the maintainer's review. Still missing:
@@ -371,18 +370,50 @@ runs on 2026-12-06 in the cloud workspace (Ubuntu 24.04, 4 vCPU).
 - [x] Fix from that run: a hanging endpoint delayed every other notification
       by its 10 s timeout; channels are now sent to in parallel (new
       integration test, 60 integration tests pass)
-- [ ] Private-address protection for webhook targets
+- [x] Private-address protection for webhook targets (M5, PR #15)
 - [ ] Repeat notifications and grouping
 
 ## M5 - First release (v0.1) readiness
 
-- [ ] Security review (threat model in `system-design.md` section 12)
-- [ ] Performance tests against targets
-- [ ] Failure recovery tests (ClickHouse down, PG down, network partition, restarts)
-- [ ] Backup and restore tested
-- [ ] Installation documentation verified on clean Ubuntu and Debian VMs
-- [ ] Agent packages (.deb, .rpm, tarball) and install script
-- [ ] CHANGELOG and release process
+Status: in progress (2026-12-06). Benchmarks paused at the maintainer's request
+(suite built). Release status: `docs/release/v0.1-status.md`.
+
+- [x] Security review (threat model in `system-design.md` section 12):
+      `docs/security/review-v0.1.md`. Fixed: webhook SSRF (public addresses
+      only unless `HOSTLIGHT_ALLOWED_PRIVATE_TARGETS`, checked on every
+      connection), CSP and hardening headers (Playwright fails on any CSP
+      violation; it caught Vite's inlined fonts), trusted proxies for
+      `X-Forwarded-For`. PR #15, merged. Open gaps listed in the review.
+- [x] Agent packages (.deb, .rpm, tarball for amd64 and arm64, `SHA256SUMS`) and
+      `scripts/install-agent.sh`. Tested 2026-12-06: install, permissions,
+      enrollment as the `hostlight` user, restart after the token file is
+      deleted, and upgrade keeping the configuration, in Ubuntu 24.04 and 22.04,
+      Debian 12, Rocky Linux 9 and Arch containers (no systemd there); Fedora 43
+      installs the package (agent run not checked: no `su` in the image). Under
+      systemd: CI job on a clean Ubuntu VM (`scripts/test-install.sh`).
+  - Bug found and fixed: the agent refused to start when its
+    `enrollment_token_file` was missing, which the installer causes on purpose
+    after enrollment.
+- [x] Backup and restore (`scripts/backup.sh`, `scripts/restore.sh`):
+      `scripts/test-backup-restore.sh` passed 2026-12-06 (admin sign-in,
+      encrypted channel, 3 hosts, 1,860 samples and 3,000 log lines identical
+      after deleting every volume and restoring; agent keys still work). Bug
+      found: the new ClickHouse backup volume is owned by root, fixed in the
+      script.
+- [x] Installation guide `docs/deployment/install.md`, followed by the CI job.
+- [x] CHANGELOG, release checklist, draft-release workflow on tags
+      (`.github/workflows/release.yml`, untested until the first tag).
+- [~] Benchmark suite (`bench/`): load generator, resource sampler, drop and
+      duplicate checks, query latency, recovery, sustained load, regression
+      check, alternatives runner (Prometheus, VictoriaMetrics, Loki,
+      VictoriaLogs), workflow `Benchmarks`. Local smoke run with short phases in
+      the 4-vCPU workspace: every phase stored exactly what was acknowledged
+      (0 missing, 0 duplicates), including ClickHouse stopped 30 s, server
+      killed and PostgreSQL stopped. Not run on the 2-vCPU VM; no published
+      numbers.
+- [ ] Performance tests against targets on the 2 vCPU / 4 GB VM (paused)
+- [ ] Code of Conduct contact (maintainer)
+- [ ] ADR-018 review (maintainer)
 
 ## M6 - Tracing and APM
 
@@ -410,3 +441,5 @@ runs on 2026-12-06 in the cloud workspace (Ubuntu 24.04, 4 vCPU).
 - 2026-12-05: ADR-013 to ADR-015 accepted; M2 dashboard and query API built and verified.
 - 2026-12-06: M2.1 user accounts merged (PR #11); M4 alerting built and verified ahead of M3.
 - 2026-12-06: M3 logs built and verified: file and journald collection, search, live tail (ADR-018 proposed).
+- 2026-12-06: M5 release readiness: security fixes merged (PR #15), packages, installer, backup and
+  restore, docs; benchmark suite built, runs paused.

@@ -13,7 +13,7 @@ Linux containers (`scripts/test-install-distros.sh`).
 
 | | Minimum | Notes |
 |---|---|---|
-| Server machine | 2 vCPU, 4 GB RAM, 20 GB disk | Linux with Docker Engine 24+ and Compose v2. Measured use: [benchmarks](../benchmarks/v0.1.md). |
+| Server machine | 2 vCPU, 4 GB RAM, 20 GB disk | Linux with Docker Engine 24+ and Compose v2. |
 | Agent hosts | Linux with systemd, amd64 or arm64 | Debian/Ubuntu (`.deb`), RHEL/Rocky/Alma/Fedora (`.rpm`), others (tarball). |
 | Network | Agents reach the server over HTTPS | Put a TLS reverse proxy in front of the server (see below). |
 
@@ -57,7 +57,7 @@ Then set in `deploy/compose/.env` and restart the server
 |---|---|
 | `HOSTLIGHT_SECURE_COOKIE` | `true` (session cookie only over HTTPS) |
 | `HOSTLIGHT_PUBLIC_URL` | `https://hostlight.example.com` (links in notifications) |
-| `HOSTLIGHT_TRUSTED_PROXIES` | the proxy's address, e.g. `127.0.0.1` or `172.16.0.0/12` for a proxy container, so sign-in rate limits see real client addresses |
+| `HOSTLIGHT_TRUSTED_PROXIES` | the address the server sees for the proxy, so sign-in rate limits see real client addresses. With Docker's published ports this is the bridge gateway, so `172.16.0.0/12` covers a proxy on the host or in a container |
 
 ## 4. Install the agent on a host
 

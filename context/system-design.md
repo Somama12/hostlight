@@ -657,8 +657,12 @@ ClickHouse replication/sharding.
 * Retention per signal type via ClickHouse TTL, configurable in the UI
   (defaults: raw metrics 15 d, 1-min rollups 90 d, 1-h rollups 13 months,
   logs 7 d, traces 7 d).
-* Backups: `pg_dump` for PostgreSQL; ClickHouse `BACKUP ... TO Disk/S3`.
-  A documented and tested restore procedure is a release blocker (M5).
+* Backups (built in M5): `scripts/backup.sh` writes `pg_dump -Fc`, ClickHouse
+  `BACKUP DATABASE ... TO File()` (staged in the `clickhouse-backups` volume,
+  `config.d/backups.xml`) and the `.env` file into one directory;
+  `scripts/restore.sh` replaces both databases with the server stopped. The
+  two dumps are sequential, not one snapshot. Tested end to end in CI
+  (`scripts/test-backup-restore.sh`); guide in `docs/deployment/backup-restore.md`.
 * `HOSTLIGHT_SECRET_KEY` (in `deploy/compose/.env`) must be backed up with
   PostgreSQL, otherwise encrypted notification channel settings cannot be read
   after a restore and have to be entered again (ADR-017).
