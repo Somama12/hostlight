@@ -76,16 +76,17 @@ telemetry on their own infrastructure.
 
 ## Core features (MVP)
 
-Status as of M4 (alerting): the agent with token enrollment, metrics ingestion
-and storage, the query API, the host dashboards, user accounts and alerting are
-built and tested end to end. Logs are not built yet.
+Status as of M3 (logs): the agent with token enrollment, metrics ingestion
+and storage, the query API, the host dashboards, user accounts, alerting and
+log collection with search and live tail are built and tested end to end.
 
 * Linux host agent with one-command enrollment (agent and enrollment built; a
   one-command install script comes with packaging in M5).
 * Host inventory and per-host dashboards that appear automatically (built in M2).
 * Metrics ingestion over OTLP, storage, querying and charts with time ranges
   (built in M1 and M2).
-* Centralized logs with search and filters.
+* Centralized logs with search and filters (built in M3: files and journald,
+  full-text search, host/service/source/level filters, live tail).
 * Threshold and absence alerts with notifications, recovery messages and history
   (built in M4: default host alert pack, email, Slack, Teams and webhook
   channels, silences; see ADR-017).

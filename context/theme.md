@@ -215,3 +215,12 @@ data table alternative), no information by color alone.
   forms inside a table row (silence an alert) and checkbox lists for hosts and
   channels. Viewers see the rule editor read-only (disabled fieldset). No new
   tokens.
+* 2026-12-06 (M3 logs): "Logs" sidebar group with "Log search". Log records in
+  JetBrains Mono, one line each with time, level label (fatal and error = error,
+  fatal also bold; warn = warn, info = info, debug and trace = tertiary text;
+  always as text), host,
+  service and body; a click expands attributes in a key/value grid with
+  "filter by" buttons. Volume chart is a stacked bar chart using the level
+  colors. Live tail shows a pulsing "Live" dot with its label (static under reduced
+  motion)
+  with pause/resume and a dropped-lines note. No new tokens.

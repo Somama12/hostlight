@@ -4,16 +4,16 @@
 > tests and documentation are all satisfactory. Status markers:
 > `[ ]` not started · `[~]` in progress · `[!]` blocked · `[x]` done.
 
-Last updated: 2026-12-06 (M4)
+Last updated: 2026-12-06 (M3)
 
 ## Current status
 
 | | |
 |---|---|
 | Project stage | Building the MVP |
-| Current milestone | M4 (alerting): merged (PR #12); ADR-017 accepted. M3 (logs) is next |
-| Overall status | Agent to dashboard works end to end behind sign-in, with alert rules on host metrics, notifications by email, Slack, Teams and webhook, silences and alert history; ADR-013 to ADR-017 accepted |
-| Code written | Go agent (`src/agent`), ASP.NET Core server (`src/server`) with Query module and user accounts, alerting module (`Hostlight.Alerting`), React dashboard (`src/web`), tests (`tests/server`, Go and web tests next to code, Playwright in `src/web/e2e`), Compose stack, server image with UI, CI |
+| Current milestone | M3 (logs): built and verified; ADR-018 proposed. M4 (alerting) merged before it |
+| Overall status | Agent to dashboard works end to end behind sign-in, with alert rules on host metrics, notifications by email, Slack, Teams and webhook, silences and alert history, and log collection from files and journald with search and live tail; ADR-013 to ADR-017 accepted, ADR-018 proposed |
+| Code written | Go agent (`src/agent`), ASP.NET Core server (`src/server`) with Query module and user accounts, alerting module (`Hostlight.Alerting`), log ingestion, search and live tail, React dashboard (`src/web`), tests (`tests/server`, Go and web tests next to code, Playwright in `src/web/e2e`), Compose stack, server image with UI, CI |
 | Published | <https://github.com/Somama12/hostlight> (private since 2026-12-06, at the maintainer's request) |
 
 ### Decisions (approved by the maintainer, 2026-12-05)
@@ -55,6 +55,8 @@ Last updated: 2026-12-06 (M4)
    only can set them today), repeat notifications for long-firing alerts,
    grouping of several alerts into one message. Back up `HOSTLIGHT_SECRET_KEY`:
    without it, stored channel secrets cannot be decrypted.
+8. **Logs (M3):** ADR-018 proposed, needs the maintainer's review. Still missing:
+   retention in the UI, JSON line parsing, log alerts, a load test on the target VM.
 
 ## M0 - Project foundation
 
@@ -281,12 +283,40 @@ All results from runs on 2026-12-06 in the cloud workspace (Ubuntu 24.04,
 
 ## M3 - Log management
 
-- [ ] OTLP logs receiver
-- [ ] Agent: file and journald log collection
-- [ ] Log storage schema and retention
-- [ ] Log search, filters, severity, time range
-- [ ] Live tail (SignalR)
-- [ ] Retention settings in UI
+Status: built and verified on 2026-12-06 (cloud workspace, Ubuntu 24.04, 4 vCPU);
+ADR-018 **proposed**, waiting for the maintainer's review.
+
+- [x] OTLP logs receiver: `POST /v1/logs` (protobuf and JSON) and gRPC
+      `LogsService/Export`, agent token required, partial success for records
+      that are too old, too far in the future or malformed; bodies over 64 KiB are
+      cut and marked `hostlight.truncated`
+- [x] Agent: file collection with globs and excludes, rotation by rename and by
+      copytruncate, truncation, multiline (start pattern), severity detection,
+      gzip/compressed files skipped; positions in `checkpoints.json`
+- [x] Agent: journald through `journalctl --output=json --follow`, cursor kept
+      across restarts, unit filter, priority mapped to severity
+- [x] No loss and no duplicates across agent restarts and server errors: batches
+      are spooled to disk with their positions before sending, and the server
+      deduplicates retried batches (`insert_deduplication_token`). Torture test:
+      3,000 lines, 10 agent restarts, rotation and 50 % HTTP 503 answers, every
+      line stored exactly once
+- [x] Log storage: ClickHouse `logs` table, ordered by time, daily partitions,
+      ZSTD codecs, text index on the body, 7-day TTL (`Logs:RetentionDays`,
+      applied on start)
+- [x] Log search API: full-text words and "phrases", exclusions, `host:`,
+      `service:`, `source:`, `level:`, `@attribute:value`, time range, cursor
+      paging, volume histogram and facet counts
+- [x] Live tail: `GET /api/v1/logs/tail` (Server-Sent Events, not SignalR, see
+      ADR-018), same query language, at most 32 viewers, dropped lines counted
+- [x] Dashboard Logs page: search box, host/service/source/level filters, time
+      range, volume chart, expandable records with "filter by" buttons, live tail
+      with pause and resume; link from the host page
+- [x] Viewer role can read logs; agents can only write them (ADR-016)
+- [ ] Retention settings in the UI (configuration only for now)
+- [ ] Parsing structured (JSON) log lines into attributes
+- [ ] Alerts on log queries
+- [ ] Load test of ingestion on the 2 vCPU / 4 GB target
+- [ ] Live tail across several server replicas (single server today)
 
 ## M4 - Alerting
 
@@ -379,3 +409,4 @@ runs on 2026-12-06 in the cloud workspace (Ubuntu 24.04, 4 vCPU).
 - 2026-12-05: M1 merged to `main` (PR #5); Dependabot Actions bumps merged (PRs #1-#3).
 - 2026-12-05: ADR-013 to ADR-015 accepted; M2 dashboard and query API built and verified.
 - 2026-12-06: M2.1 user accounts merged (PR #11); M4 alerting built and verified ahead of M3.
+- 2026-12-06: M3 logs built and verified: file and journald collection, search, live tail (ADR-018 proposed).
