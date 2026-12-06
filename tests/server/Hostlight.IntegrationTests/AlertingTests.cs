@@ -39,6 +39,24 @@ public sealed class RecordingSender : INotificationSender
     }
 }
 
+/// <summary>Records sends; a channel whose URL contains "slow" hangs, then fails like a timeout.</summary>
+public sealed class SlowChannelSender(TimeSpan hang) : INotificationSender
+{
+    public ConcurrentQueue<(string Url, string Status, DateTimeOffset At)> Sent { get; } = new();
+
+    public async Task SendAsync(string channelType, ChannelConfig config, AlertMessage message, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        ArgumentNullException.ThrowIfNull(message);
+        if (config.Url!.Contains("slow", StringComparison.Ordinal))
+        {
+            await Task.Delay(hang, ct);
+            throw new NotificationException("slow.example.com did not answer within 10 s.");
+        }
+        Sent.Enqueue((config.Url, message.Status, DateTimeOffset.UtcNow));
+    }
+}
+
 /// <summary>
 /// Alerting against real PostgreSQL and ClickHouse: rules API and roles, the state machine
 /// driven through the real evaluator with data sent through OTLP, outbox delivery, silences,
@@ -416,6 +434,49 @@ public sealed class AlertingTests(Databases db)
         var failed = (await GetAsync(admin, "/api/v1/alerts/deliveries?status=pending")).GetProperty("deliveries");
         Assert.Equal("Broken", failed[0].GetProperty("channel_name").GetString());
         await web.StopAsync(Ct);
+    }
+
+    [Fact]
+    public async Task A_hanging_channel_does_not_delay_the_others_and_each_channel_keeps_firing_before_resolved()
+    {
+        var clock = new TestClock();
+        var hang = TimeSpan.FromSeconds(3);
+        var sender = new SlowChannelSender(hang);
+        await using var app = App(db, "parallel", clock, sender);
+        await DisableDefaultRulesAsync(app);
+        using var admin = await app.CreateSignedInClientAsync(Roles.Admin);
+        var (_, key) = await app.EnrollAsync("machine-alert-par-1", "alert-host");
+        var slow = await CreateChannelAsync(admin, new { name = "Slow", type = "webhook", url = "https://slow.example.com/x" });
+        for (var i = 0; i < 4; i++)
+        {
+            await CreateChannelAsync(admin, new { name = $"Fast {i}", type = "webhook", url = $"https://fast{i}.example.com/x" });
+        }
+        await CreateRuleAsync(admin, new { name = "CPU", signal = "cpu_utilization", threshold = 50, window_seconds = 60 });
+
+        // Fires, then resolves before anything is dispatched: each channel has a firing and a resolved row.
+        await FeedAsync(app, key, clock, TimeSpan.FromMinutes(1), idle: 0.1);
+        Assert.Equal(5, (await EvaluateAsync(app)).Notifications);
+        clock.Advance(TimeSpan.FromMinutes(2));
+        await FeedAsync(app, key, clock, TimeSpan.FromMinutes(2), idle: 0.9);
+        Assert.Equal(5, (await EvaluateAsync(app)).Notifications);
+
+        var started = DateTimeOffset.UtcNow;
+        Assert.Equal(10, await DispatchAsync(app));
+        var elapsed = DateTimeOffset.UtcNow - started;
+
+        // Fast channels were all sent while the slow one was still hanging, firing before resolved.
+        Assert.Equal(8, sender.Sent.Count);
+        Assert.All(sender.Sent, s => Assert.True(s.At - started < hang, $"{s.Url} sent after {s.At - started}"));
+        foreach (var group in sender.Sent.GroupBy(s => s.Url))
+        {
+            Assert.Equal(["firing", "resolved"], group.Select(s => s.Status));
+        }
+        // The slow channel cost one timeout, not one per row; its second row waits for the next try.
+        Assert.True(elapsed < hang * 2, $"dispatch took {elapsed}");
+        var rows = await DbAsync(app, d => d.NotificationDeliveries.AsNoTracking().Where(x => x.ChannelId == Guid.Parse(slow)).OrderBy(x => x.CreatedAt).ToListAsync(Ct));
+        Assert.All(rows, r => Assert.Equal(("pending", 1), (r.Status, r.Attempts)));
+        Assert.Contains("did not answer", rows[0].LastError, StringComparison.Ordinal);
+        Assert.StartsWith("Not sent: an earlier notification to this channel failed", rows[1].LastError, StringComparison.Ordinal);
     }
 
     [Fact]
