@@ -59,9 +59,12 @@ public sealed class IngestionTests(Databases db) : IAsyncLifetime
         Assert.Equal(4, await _app.CountSamplesAsync("dedup"));
 
         // Without a batch id the body hash is the token, so an identical retry is also dropped.
+        // The timestamp is fixed once: building it per attempt made the bodies differ when a
+        // second boundary fell between the attempts (flaky in CI).
+        var noHeaderAt = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds());
         for (var i = 0; i < 2; i++)
         {
-            using var resp = await client.SendAsync(Otlp.Post(Otlp.HostRequest("dedup-nohdr", DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds())), key), Ct);
+            using var resp = await client.SendAsync(Otlp.Post(Otlp.HostRequest("dedup-nohdr", noHeaderAt), key), Ct);
             Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
         }
         Assert.Equal(4, await _app.CountSamplesAsync("dedup-nohdr"));
