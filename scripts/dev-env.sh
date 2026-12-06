@@ -18,6 +18,9 @@ cat > "${env_file}" <<ENV
 # Local development credentials, generated $(date -u +%Y-%m-%dT%H:%M:%SZ).
 CLICKHOUSE_PASSWORD=$(gen)
 POSTGRES_PASSWORD=$(gen)
+# Encrypts notification channel settings (webhook URLs) at rest. Keep it with your backups:
+# without it, saved channels must be entered again.
+HOSTLIGHT_SECRET_KEY=$(gen)
 ENV
 
 echo "Created ${env_file}"

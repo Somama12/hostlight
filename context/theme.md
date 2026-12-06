@@ -207,3 +207,11 @@ data table alternative), no information by color alone.
   in a two-step inline confirmation instead of a modal), success callout, user
   menu at the right of the top bar (display name, role badge, sign-out), and an
   "Administration" sidebar group shown to admins only. No new tokens.
+* 2026-12-06 (M4 alerting): "Alerting" sidebar group (Alerts, Rules, Silences,
+  and Channels for admins) with a firing count in an error-colored pill next to
+  "Alerts"; severity badges (critical = error, warning = warn, info = muted) and
+  alert state badges (firing, pending, no data, OK), always icon + text; an
+  error-tinted callout listing the alerts of a host above its charts; inline
+  forms inside a table row (silence an alert) and checkbox lists for hosts and
+  channels. Viewers see the rule editor read-only (disabled fieldset). No new
+  tokens.

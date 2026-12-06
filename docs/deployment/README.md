@@ -1,8 +1,8 @@
 # Deployment
 
-> Pre-alpha. Host metrics and the dashboard work end to end, but there is no
-> login yet and no released images or agent packages. Do not expose it to the
-> internet; see the security note in the README.
+> Pre-alpha. Host metrics, the dashboard, sign-in and alerting work end to end,
+> but there are no released images or agent packages yet. Do not expose it to
+> the internet; see the security note in the README.
 
 ## Server stack (Docker Compose)
 
@@ -18,6 +18,24 @@ reverse proxy in front of it before agents on other machines connect; the agent
 refuses plain `http://` unless `insecure: true` is set.
 
 Health: `GET /healthz` (process up), `GET /readyz` (PostgreSQL and ClickHouse reachable).
+
+## Alert notifications
+
+Alert rules run inside the server; a default set for hosts is created on first
+start. Add channels under **Alerting > Channels** (admins). Settings in
+`deploy/compose/.env`:
+
+| Variable | Purpose |
+|---|---|
+| `HOSTLIGHT_SECRET_KEY` | Encrypts channel settings (webhook URLs) in PostgreSQL. `scripts/dev-env.sh` generates it for new installs; add one to older `.env` files. Back it up with the database. |
+| `HOSTLIGHT_PUBLIC_URL` | Dashboard URL used for links in notifications, e.g. `https://hostlight.example.com`. |
+| `SMTP_HOST`, `SMTP_PORT` (587), `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_SECURITY` (`auto`, `starttls`, `tls`, `none`) | Email notifications. `SMTP_HOST` and `SMTP_FROM` are required for email channels. |
+| `HOSTLIGHT_ALERT_INTERVAL` | Seconds between evaluations (default 30). |
+
+Slack: create an incoming webhook for a channel and paste its URL. Microsoft
+Teams: add the Workflows template "Post to a channel when a webhook request is
+received" and paste its URL (Hostlight sends an Adaptive Card). Use **Test** on
+the Channels page to check a channel.
 
 ## Agent (Linux)
 

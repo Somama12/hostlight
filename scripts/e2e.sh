@@ -7,8 +7,11 @@
 #   4. verify metrics and inventory in ClickHouse and PostgreSQL
 #   5. browser tests against the live dashboard (all charts, all time ranges)
 #      and user management (admin adds a viewer; the viewer cannot manage users)
+#      and alerting (channels tested against Mailpit and a webhook sink, a rule on the
+#      real host fires, notifies, is silenced and resolves; viewers cannot change rules)
 #   6. stop ClickHouse, then PostgreSQL: API and UI degrade as designed and recover
 #   7. record resource usage
+#   8. stop the agent: the "Host not reporting" alert fires and is delivered
 #
 # Usage: scripts/e2e.sh [seconds-to-run-agent-before-checks]   (default 60)
 # Env:   COMPOSE_EXTRA="-f path/to/override.yaml"   extra compose files
@@ -22,7 +25,8 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 compose_dir="${root}/deploy/compose"
 web="${root}/src/web"
 # shellcheck disable=SC2086
-dc() { docker compose -f "${compose_dir}/compose.yaml" ${COMPOSE_EXTRA:-} "$@"; }
+# compose.e2e.yaml adds Mailpit and a webhook sink and evaluates alerts every 5 s.
+dc() { docker compose -f "${compose_dir}/compose.yaml" -f "${compose_dir}/compose.e2e.yaml" ${COMPOSE_EXTRA:-} "$@"; }
 work="$(mktemp -d)"
 agent_pid=""
 setup_code=""
@@ -169,6 +173,30 @@ kill -TERM "${agent_pid}"
 wait "${agent_pid}" || { echo "agent exited with an error"; cat "${work}/agent.log"; exit 1; }
 agent_pid=""
 tail -n 5 "${work}/agent.log"
+
+echo "==> Alerting: the stopped agent raises \"Host not reporting\""
+# Lower the seeded rule to 60 s so the check does not wait the default 5 minutes.
+rule_id="$(api "${base}/api/v1/alerts/rules" | python3 -c "import json,sys; print([r['id'] for r in json.load(sys.stdin)['rules'] if r['signal']=='host_offline'][0])")"
+api -X PUT -H 'X-Hostlight-Client: e2e' -H 'Content-Type: application/json' \
+  -d '{"name":"Host not reporting","signal":"host_offline","severity":"critical","threshold":60,"for_seconds":0}' \
+  "${base}/api/v1/alerts/rules/${rule_id}" >/dev/null
+offline=""
+for _ in $(seq 1 40); do
+  offline="$(api "${base}/api/v1/alerts/active" | python3 -c "import json,sys; a=[x for x in json.load(sys.stdin)['alerts'] if x['signal']=='host_offline' and x['state']=='firing' and x['host_name']=='${host}']; print(a[0]['value'] if a else '')")"
+  [[ -n "${offline}" ]] && break
+  sleep 5
+done
+[[ -n "${offline}" ]] || { echo "host-offline alert did not fire"; exit 1; }
+echo "host-offline alert firing: no data for ${offline} s"
+delivered=""
+for _ in $(seq 1 12); do
+  delivered="$(curl -fsS http://127.0.0.1:9099/requests | python3 -c "import json,sys; r=[json.loads(x['body']) for x in json.load(sys.stdin)]; print('yes' if any(b.get('status')=='firing' and b.get('rule_name')=='Host not reporting' and b.get('host_name')=='${host}' for b in r) else '')")"
+  [[ -n "${delivered}" ]] && break
+  sleep 5
+done
+[[ -n "${delivered}" ]] || { echo "host-offline notification not delivered to the webhook"; exit 1; }
+echo "host-offline notification delivered to the webhook"
+curl -fsS http://127.0.0.1:8025/api/v1/messages | python3 -c "import json,sys; print('emails received:'); [print('  ', m['Subject']) for m in json.load(sys.stdin)['messages']]"
 
 echo "==> Agent inventory (PostgreSQL)"
 dc exec -T server /app/hostlight-server agents list

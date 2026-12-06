@@ -67,7 +67,7 @@ describe('alert helpers', () => {
     expect(describeCondition(rule, SIGNALS[1])).toBe('CPU usage above 90 % (average over 5 min) for 10 min');
     expect(describeCondition({ ...rule, signal: 'host_offline', threshold: 300, for_seconds: 0 }, SIGNALS[0])).toBe('No data for more than 5 min');
     expect(describeCondition({ ...rule, signal: 'disk_utilization', aggregation: 'last', filters: { 'system.filesystem.mountpoint': '/' } }, SIGNALS[2]))
-      .toBe('Disk usage above 90 % (latest value over 5 min) for 10 min, where system.filesystem.mountpoint = /');
+      .toBe('Disk usage above 90 % (latest value) for 10 min, where system.filesystem.mountpoint = /');
   });
 
   it('shows extra labels without the host ones', () => {

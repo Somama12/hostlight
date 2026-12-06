@@ -1,4 +1,4 @@
-import { BellOff, CircleAlert, CircleDashed, CircleHelp, Flame, Info, TriangleAlert } from 'lucide-react';
+import { BellOff, CircleAlert, CircleCheck, CircleDashed, CircleHelp, Flame, Info, TriangleAlert } from 'lucide-react';
 import type { AlertState, Severity } from '../api/types';
 
 const SEVERITY: Record<Severity, { label: string; cls: string; Icon: typeof Flame }> = {
@@ -22,7 +22,7 @@ const STATE: Record<AlertState | 'ok', { label: string; cls: string; Icon: typeo
   firing: { label: 'Firing', cls: 'badge-error', Icon: Flame, hint: 'The condition holds and has held for the rule\'s "for" duration' },
   pending: { label: 'Pending', cls: 'badge-warn', Icon: CircleDashed, hint: 'The condition holds; waiting for the "for" duration before firing' },
   no_data: { label: 'No data', cls: 'badge-muted', Icon: CircleHelp, hint: 'Was firing, but no data arrived in the window' },
-  ok: { label: 'OK', cls: 'badge-ok', Icon: CircleDashed, hint: 'The condition does not hold' },
+  ok: { label: 'OK', cls: 'badge-ok', Icon: CircleCheck, hint: 'The condition does not hold' },
 };
 
 export function AlertStateBadge({ state }: { state: string }) {

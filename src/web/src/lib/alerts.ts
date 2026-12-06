@@ -41,7 +41,9 @@ export function describeCondition(rule: Pick<AlertRule, 'signal' | 'metric' | 'o
     text = `No data for more than ${formatSeconds(rule.threshold)}`;
   } else {
     text = `${what} ${rule.operator} ${formatAlertValue(unit, rule.threshold)}`;
-    if (signal?.uses_window) text += ` (${AGG_TEXT[rule.aggregation] ?? rule.aggregation} over ${formatSeconds(rule.window_seconds)})`;
+    if (signal?.uses_window) {
+      text += rule.aggregation === 'last' ? ' (latest value)' : ` (${AGG_TEXT[rule.aggregation] ?? rule.aggregation} over ${formatSeconds(rule.window_seconds)})`;
+    }
   }
   if (rule.for_seconds > 0) text += ` for ${formatSeconds(rule.for_seconds)}`;
   const filters = Object.entries(rule.filters ?? {});

@@ -108,7 +108,7 @@ function AlertRow({ alert: a, admin }: { alert: ActiveAlert; admin: boolean }) {
   const extra = extraLabels(a.labels);
   return (
     <>
-      <tr>
+      <tr data-testid="alert-row">
         <td>
           <span className="badge-stack">
             <AlertStateBadge state={a.state} />
