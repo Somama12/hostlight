@@ -1,0 +1,36 @@
+# Test-only additions for scripts/e2e.sh: a mail catcher (Mailpit) and a webhook
+# sink that records what the server sends. Never use this file in production.
+services:
+  server:
+    environment:
+      Smtp__Host: mailpit
+      Smtp__Port: "1025"
+      Smtp__Security: none
+      Smtp__From: Hostlight e2e <alerts@hostlight.test>
+      Alerting__PublicUrl: http://127.0.0.1:8080
+      Alerting__EvaluationIntervalSeconds: "5"
+      Alerting__DispatchIntervalSeconds: "2"
+
+  mailpit:
+    image: axllent/mailpit:v1.34.1
+    ports:
+      - "127.0.0.1:8025:8025"   # web UI and API
+
+  webhook-sink:
+    image: node:22-alpine
+    # Records every POST; GET /requests returns them as JSON.
+    command:
+      - node
+      - -e
+      - |
+        const reqs = [];
+        require('http').createServer((q, s) => {
+          let b = '';
+          q.on('data', (c) => (b += c));
+          q.on('end', () => {
+            if (q.method === 'POST') { reqs.push({ path: q.url, headers: q.headers, body: b, at: new Date().toISOString() }); s.end('ok'); }
+            else { s.setHeader('Content-Type', 'application/json'); s.end(JSON.stringify(reqs)); }
+          });
+        }).listen(9099);
+    ports:
+      - "127.0.0.1:9099:9099"

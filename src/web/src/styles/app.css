@@ -909,6 +909,120 @@ table.data tbody tr.clickable:hover {
   gap: var(--space-2);
 }
 
+/* ---------- Alerting ---------- */
+.nav-count {
+  margin-left: auto;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--color-error);
+  color: var(--color-bg-canvas);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  line-height: 18px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.badge-stack {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+.cell-sub {
+  font-size: var(--text-xs);
+}
+.row-muted td {
+  color: var(--color-text-tertiary);
+}
+.inline-form-row td {
+  background: var(--color-bg-raised);
+}
+.inline-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.inline-form .input {
+  width: auto;
+}
+.inline-form .grow {
+  flex: 1 1 200px;
+}
+.span-all {
+  grid-column: 1 / -1;
+}
+.field-label {
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--color-text-secondary);
+}
+.field-ok {
+  font-size: var(--text-sm);
+  color: var(--color-ok);
+}
+.check {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-md);
+  color: var(--color-text-primary);
+  cursor: pointer;
+}
+.check input {
+  accent-color: var(--color-accent);
+}
+.check-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-5);
+  max-height: 160px;
+  overflow: auto;
+}
+.textarea {
+  height: auto;
+  padding-top: var(--space-2);
+  padding-bottom: var(--space-2);
+  resize: vertical;
+}
+.rule-preview {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 32px;
+  color: var(--color-text-primary);
+}
+fieldset.form-grid {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.table-wrap.flush {
+  border: 0;
+  border-radius: 0;
+}
+.callout-alert {
+  border-color: color-mix(in srgb, var(--color-error) 45%, var(--color-border));
+  background: color-mix(in srgb, var(--color-error) 7%, var(--color-bg-surface));
+}
+.alert-list {
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.alert-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+}
+
 /* ---------- Responsive (theme.md section 9) ---------- */
 @media (max-width: 1279px) {
   .shell {

@@ -30,6 +30,20 @@ services:
       # Set HOSTLIGHT_SECURE_COOKIE=true in .env when a TLS reverse proxy fronts the
       # server, so browsers send the session cookie over HTTPS only (ADR-016).
       Auth__SecureCookie: ${HOSTLIGHT_SECURE_COOKIE:-false}
+      # Alerting (ADR-017). The secret key encrypts notification channel settings
+      # (webhook URLs) at rest; scripts/dev-env.sh generates one. The public URL
+      # puts links to the dashboard into notifications.
+      Alerting__SecretKey: ${HOSTLIGHT_SECRET_KEY:-}
+      Alerting__PublicUrl: ${HOSTLIGHT_PUBLIC_URL:-}
+      Alerting__EvaluationIntervalSeconds: ${HOSTLIGHT_ALERT_INTERVAL:-30}
+      # Email notifications: set at least SMTP_HOST and SMTP_FROM in .env.
+      # SMTP_SECURITY: auto (STARTTLS when offered, TLS on 465), starttls, tls or none.
+      Smtp__Host: ${SMTP_HOST:-}
+      Smtp__Port: ${SMTP_PORT:-587}
+      Smtp__UserName: ${SMTP_USER:-}
+      Smtp__Password: ${SMTP_PASSWORD:-}
+      Smtp__From: ${SMTP_FROM:-}
+      Smtp__Security: ${SMTP_SECURITY:-auto}
     ports:
       - "${HOSTLIGHT_BIND:-127.0.0.1}:8080:8080"   # API and OTLP/HTTP
       - "${HOSTLIGHT_BIND:-127.0.0.1}:4318:4318"   # OTLP/HTTP

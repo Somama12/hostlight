@@ -75,6 +75,41 @@ Limits: 500 stored series per query (422 beyond), 50 lines in the response
 (`truncated: true` beyond). Errors: 400 invalid parameters, 404 unknown host,
 503 with `Retry-After` when ClickHouse or PostgreSQL is unavailable.
 
+## Alerting (ADR-017)
+
+Viewers can read everything below; changes need the admin role and the
+`X-Hostlight-Client` header. PostgreSQL down answers 503 with `Retry-After`.
+
+| Endpoint | Who | Purpose |
+|---|---|---|
+| `GET /api/v1/alerts/signals` | viewer | What a rule can watch: `host_offline`, `cpu_utilization`, `memory_utilization`, `swap_utilization`, `disk_utilization`, `load_per_cpu`, `metric`, with unit and defaults. |
+| `GET /api/v1/alerts/active?host_id=` | viewer | Pending, firing and no-data alerts with value, threshold, host, labels, `silenced`; counts per state. |
+| `GET /api/v1/alerts/history?rule_id=&host_id=&cursor=&limit=` | viewer | State changes, newest first (`next_cursor` for paging; 30-day retention). |
+| `GET /api/v1/alerts/rules`, `GET /rules/{id}` | viewer | Rules with current counts, `last_evaluated_at` and `last_error`. |
+| `POST /api/v1/alerts/rules`, `PUT /rules/{id}`, `DELETE /rules/{id}` | admin | Body: `name, description?, enabled?, severity (critical\|warning\|info), signal, metric? (signal "metric"), filters? {label: value}, aggregation (avg\|max\|min\|last), window_seconds (60 to 86400), operator (above\|below), threshold, for_seconds (0 to 86400), host_ids? (empty = all), channel_ids?`. Percent thresholds are 0 to 100. 400 invalid, 409 duplicate name. |
+| `GET /api/v1/alerts/channels` | viewer | Channels without secrets (`url_hint` shows scheme and host only), `encrypted_at_rest`, `email_configured`. |
+| `POST /api/v1/alerts/channels`, `PUT /channels/{id}`, `DELETE /channels/{id}` | admin | `name, type (email\|slack\|teams\|webhook), send_all, enabled, addresses (email), url, secret (webhook signing key)`. On PUT, omitted `url` and `secret` keep the saved values; `secret: ""` removes it. |
+| `POST /api/v1/alerts/channels/{id}/test` | admin | Sends a test message now: `{ ok, error }`. |
+| `GET /api/v1/alerts/deliveries?status=pending\|sent\|failed` | admin | Outbox: attempts, last error. |
+| `GET /api/v1/alerts/silences`, `POST /silences`, `DELETE /silences/{id}` | viewer / admin / admin | `{ rule_id?, host_id?, duration_minutes (5 to 43200), comment }`; DELETE ends a silence now. |
+
+Webhook channels receive `POST` with `Content-Type: application/json`:
+
+```json
+{
+  "version": 1, "status": "firing", "rule_id": "...", "rule_name": "High CPU usage",
+  "severity": "warning", "summary": "CPU usage 95.2 % (above 90 %) on web-1",
+  "host_id": "...", "host_name": "web-1", "labels": { "host_id": "...", "host_name": "web-1" },
+  "value": 95.2, "threshold": 90, "operator": "above", "unit": "percent",
+  "started_at": "2026-12-06T05:00:00Z", "url": "https://hostlight.example.com/hosts/...",
+  "sent_at": "2026-12-06T05:10:00Z"
+}
+```
+
+`status` is `firing`, `resolved` (with `resolved_at`) or `test`. With a signing
+secret, `X-Hostlight-Signature: sha256=<hex HMAC-SHA256 of the raw body>`.
+Delivery is at least once: a receiver may see a message twice after a crash.
+
 ## Ingestion and agents
 
 | Endpoint | Auth | Purpose |

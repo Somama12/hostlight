@@ -139,7 +139,8 @@ public static class IdentityEndpoints
         };
     }
 
-    private static async ValueTask<object?> RequireClientHeader(EndpointFilterInvocationContext ctx, EndpointFilterDelegate next)
+    /// <summary>Endpoint filter: refuses state-changing requests without <see cref="ClientHeader"/> (CSRF, ADR-016).</summary>
+    public static async ValueTask<object?> RequireClientHeader(EndpointFilterInvocationContext ctx, EndpointFilterDelegate next)
     {
         var req = ctx.HttpContext.Request;
         if (!HttpMethods.IsGet(req.Method) && !HttpMethods.IsHead(req.Method) && string.IsNullOrEmpty(req.Headers[ClientHeader]))

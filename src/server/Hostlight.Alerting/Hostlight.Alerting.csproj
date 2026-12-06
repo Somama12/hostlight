@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="MailKit" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Hostlight.Domain\Hostlight.Domain.csproj" />
+    <ProjectReference Include="..\Hostlight.Storage.Postgres\Hostlight.Storage.Postgres.csproj" />
+    <ProjectReference Include="..\Hostlight.Query\Hostlight.Query.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Hostlight.UnitTests" />
+    <InternalsVisibleTo Include="Hostlight.IntegrationTests" />
+  </ItemGroup>
+</Project>

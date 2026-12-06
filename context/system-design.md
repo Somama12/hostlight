@@ -73,7 +73,7 @@ the option of splitting ingestion into its own service later (see ADR-001).
 | **Ingestion** | OTLP receivers (gRPC on 4317, HTTP/protobuf and HTTP/JSON on 4318). Authenticates agent/ingest keys, validates and normalizes payloads, enforces size and cardinality limits, writes to ClickHouse. |
 | **Query** | REST API for host inventory views and time series [built, M2]; log search and trace queries later. Translates a constrained query model into parameterized ClickHouse SQL. Never accepts raw SQL from clients. Reads the inventory only through `IHostInventory` (implemented by the control plane). |
 | **Control plane** | Users, sessions and roles [built, M2.1, `Hostlight.ControlPlane/Identity`], API keys, agent enrollment and inventory, environments, dashboards, notification channels. Persists in PostgreSQL. |
-| **Alerting** | Rule evaluation loop, alert state machine, deduplication, notification dispatch with retries. |
+| **Alerting** | Rule evaluation loop, alert state machine, deduplication, notification dispatch with retries, silences [built, M4, ADR-017]. |
 | **Web host** | Serves the compiled React SPA as static files [built, M2], plus health and readiness endpoints. |
 | **Self-telemetry** | Emits the server's own metrics, traces and logs through the OTel .NET SDK. |
 
@@ -85,7 +85,7 @@ src/server/
   Hostlight.Ingestion/           # OTLP receivers (HTTP + gRPC), validation, limits        [built]
   Hostlight.Query/               # host and time-series API, query model -> ClickHouse SQL [built]
   Hostlight.ControlPlane/        # agents and enrollment [built]; users, dashboards        (planned, M2)
-  Hostlight.Alerting/            # evaluator, state machine, notifiers                     (planned, M4)
+  Hostlight.Alerting/            # rules, evaluator, state machine, outbox, notifiers      [built, M4]
   Hostlight.Storage.ClickHouse/  # schema migrations, RowBinary writer                     [built]
   Hostlight.Storage.Postgres/    # EF Core DbContext + migrations                          [built]
   Hostlight.Domain/              # shared domain types, no infrastructure deps             [built]
@@ -281,7 +281,7 @@ logic as metrics.
 |---|---|---|---|
 | Telemetry ingest | OTLP gRPC :4317, OTLP HTTP `/v1/metrics` on :4318 and :8080 | Agent key [built]; ingest keys for SDKs (planned, M2) | Standard OTLP so any SDK/Collector works. Protobuf or JSON, gzip or identity. Retryable failures: HTTP 503 + `Retry-After`, gRPC `UNAVAILABLE` |
 | Agent control | REST `POST /api/v1/agents/enroll`, `POST /api/v1/agents/heartbeat` | Enrollment token, then agent key | JSON in snake_case. Enroll is rate limited to 30 requests/min per client IP. Errors are RFC 9457 problem details |
-| UI and automation | REST `/api/v1/...` JSON. Built (M2): `GET /api/v1/hosts`, `/hosts/{id}`, `/hosts/{id}/metrics`, `/hosts/{id}/timeseries`; (M2.1): `/api/v1/auth/*`, `/api/v1/users` (see `docs/api/`) | Session cookie with roles (M2.1, ADR-016); API keys for automation planned | Versioned; OpenAPI document generated from code (planned) |
+| UI and automation | REST `/api/v1/...` JSON. Built (M2): `GET /api/v1/hosts`, `/hosts/{id}`, `/hosts/{id}/metrics`, `/hosts/{id}/timeseries`; (M2.1): `/api/v1/auth/*`, `/api/v1/users`; (M4): `/api/v1/alerts/{signals,active,history,rules,channels,deliveries,silences}` (see `docs/api/`) | Session cookie with roles (M2.1, ADR-016); API keys for automation planned | Versioned; OpenAPI document generated from code (planned) |
 | Health | `/healthz` (liveness), `/readyz` (readiness: PG + CH reachable, migrations applied) | None, no sensitive data | |
 | Self-metrics | `/metrics` Prometheus format | Disabled by default or bound to an internal port | |
 
@@ -373,7 +373,14 @@ Built in M2.1 (ADR-016): `users` (user name unique per tenant, lower-case;
 PBKDF2 password hash; role; failed sign-in count and lockout; last sign-in) and
 `user_sessions` (SHA-256 of the cookie token, unique; user, created, last seen,
 absolute expiry, revoked_at, user agent and address; cascade-deleted with the
-user). Planned core entities:
+user). Built in M4 (ADR-017): `alert_rules` (signal, threshold, window,
+aggregation, `for`, host and channel id arrays; the default host pack is seeded
+by the migration), `alert_instances` (one row per non-ok alert: pending, firing
+or no_data, with `last_notified_state` for deduplication), `alert_events`
+(history, rule name copied so it survives edits, 30-day retention),
+`notification_channels` (settings JSON, AES-256-GCM encrypted when a secret key
+is set), `notification_deliveries` (outbox with attempts, backoff and last
+error) and `alert_silences`. Planned core entities:
 
 `tenants`, `api_keys` (hash only, prefix shown in UI),
 `environments`, `agents` (id, host identity, version, last_heartbeat, key hash,
@@ -406,21 +413,39 @@ encrypted at rest), `alert_rules`, `alert_states`, `alert_events`, `audit_log`.
 6. Heartbeats every 60 s update host details, agent version and a health
    summary (buffered batches, dropped/sent/rejected points, failed sends).
 
-## 8. Alert evaluation (M4)
+## 8. Alert evaluation (M4, built; ADR-017 refines this section)
 
-* Rules: metric query + condition (threshold above/below, absent data) +
-  `for` duration + severity + notification channels + labels.
+* Rules: a signal from a small catalog (host not reporting, CPU, memory, swap,
+  disk per mount point, load per CPU, or any gauge metric with label filters) +
+  aggregation (avg, max, min, last) over a window (1 min to 24 h) + threshold
+  above/below + `for` duration + severity + host scope + notification channels.
+  "Absent data" is the `host_offline` signal (seconds since the last heartbeat
+  or sample), so a dead host fires one clear alert instead of every rule going
+  silent.
 * Evaluator runs in-process as a `BackgroundService`, on a fixed tick (default
   30 s). A PostgreSQL advisory lock makes exactly one server instance the active
   evaluator if more than one runs (ADR-010).
-* State machine per rule and series: `ok -> pending -> firing -> resolved`,
-  plus `no_data` and `error`. State is persisted, so restarts do not re-fire.
+* State machine per rule and instance (a host, or a host and a mount point, or a
+  series): `ok -> pending -> firing -> ok` (the transition to ok is the
+  "resolved" notification), plus `no_data` for a firing alert whose data stopped
+  (expires after 24 h). Only non-ok instances have a row. A failed read
+  (ClickHouse down) is recorded on the rule as `last_error` and leaves instances
+  unchanged instead of an `error` state. State is persisted, so restarts do not
+  re-fire.
 * Notifications are written to an outbox table in the same transaction as the
   state change, then dispatched with retries (exponential backoff, cap, dead
   letter after N attempts). This gives at-least-once delivery without losing
   notifications on crash.
-* Deduplication by (rule, series fingerprint, state). Silences and maintenance
-  windows suppress dispatch, not evaluation, so history stays complete.
+* Deduplication by (rule, instance key) with the last notified state: one
+  "firing" per firing period, "resolved" only after a "firing" went out.
+  Silences (rule, host, or both; 5 minutes to 30 days) suppress dispatch, not
+  evaluation, so history stays complete; an alert still firing when its silence
+  ends is sent then.
+* Channels: email (SMTP settings are server configuration, `Smtp:*`), Slack
+  incoming webhooks, Microsoft Teams Workflows webhooks (Adaptive Card; the old
+  Office 365 connector cards are retired), and a generic JSON webhook with an
+  optional HMAC-SHA256 signature header. A channel receives every alert or only
+  rules that name it.
 
 ## 9. Authentication, authorization, multi-tenancy
 
@@ -440,8 +465,9 @@ encrypted at rest), `alert_rules`, `alert_states`, `alert_events`, `audit_log`.
   SHA-256 hashes, sent as Bearer tokens, revocable, scoped (ingest-only vs API).
 * **Authorization**: roles `admin` and `viewer` (built in M2.1), enforced by
   ASP.NET Core policies at the endpoint level: the host and time-series API
-  needs either role, user management needs `admin`. `editor` arrives with the
-  first editable objects (dashboards, alert rules). OIDC SSO and finer RBAC in M7,
+  needs either role, user management needs `admin`; alert rules, channels and
+  silences can be read by both roles and changed by `admin` only (M4). `editor`
+  arrives with dashboards, or earlier if teams ask for non-admins to manage alerts. OIDC SSO and finer RBAC in M7,
   in the open-source core.
 * **Multi-tenancy**: one tenant per installation in the MVP. Every table carries
   `tenant_id` from day one and every query filters on it through a single
@@ -529,9 +555,12 @@ read-only root filesystem and `no-new-privileges`).
   limits, cardinality budget per tenant), query abuse (no raw SQL, result caps,
   query timeouts, per-user rate limits), credential stuffing (lockout, rate limit),
   XSS (React escaping, strict CSP, no `dangerouslySetInnerHTML` for log bodies),
-  SSRF via webhooks (block private ranges by default, configurable allowlist),
-  secret leakage (no secrets in logs; notification channel secrets encrypted with
-  ASP.NET Core Data Protection keys stored in a mounted volume).
+  SSRF via webhooks (as built in M4: only admins can set webhook URLs and private
+  addresses are allowed, because self-hosted teams post to internal chat servers;
+  an allowlist setting is an open item, see ADR-017), secret leakage (no secrets
+  in logs or API responses; as built in M4, channel settings are encrypted with
+  AES-256-GCM under `HOSTLIGHT_SECRET_KEY` instead of a Data Protection key ring,
+  see ADR-017).
 * As built in M2.1: the dashboard's API needs a signed-in user (ADR-016); agent
   and OTLP endpoints keep agent-key auth. Ports bind to 127.0.0.1 by default;
   operators should finish first-run setup before exposing the server, because
@@ -568,10 +597,10 @@ ClickHouse replication/sharding.
 | Failure | Behavior |
 |---|---|
 | ClickHouse down | Ingest returns 503 + `Retry-After` (5 to 15 s); agents buffer; `/readyz` returns 503. Query API (M2): host list and detail answer from the inventory with `metrics_available: false` and a warning, which the UI shows as a banner; chart queries answer 503 + `Retry-After: 10` and each panel shows the error with a retry button; both recover without a restart (e2e and integration tests). Verified 2026-12-05: ClickHouse stopped for ~50 s while an agent reported every 10 s; after restart every interval was present, no duplicates, the agent's `export.failures` counter showed 6 retried attempts. Also an integration test. |
-| PostgreSQL down | Ingest continues for cached keys up to cache TTL, then 503; host endpoints answer 503 (about 4 s in the e2e run) and the UI shows the error with a retry; session checks answer 503 with `Retry-After`, never 401, so an outage does not sign people out, and the UI shows "Could not check your session" with a retry (integration, web and e2e tests); alerting pauses and records the gap. |
+| PostgreSQL down | Ingest continues for cached keys up to cache TTL, then 503; host endpoints answer 503 (about 4 s in the e2e run) and the UI shows the error with a retry; session checks answer 503 with `Retry-After`, never 401, so an outage does not sign people out, and the UI shows "Could not check your session" with a retry (integration, web and e2e tests); alerting pauses (the evaluator skips its pass and writes nothing; rules show when they were last checked). |
 | Server restart | No telemetry lost (ack-after-write); alert state resumes from PostgreSQL; outbox resumes dispatch. |
 | Network partition agent to server | Agent buffers up to its bound, then drops oldest and reports the count. |
-| Notification target down | Retries with backoff; dead letter visible in UI. |
+| Notification target down | Retries with backoff (30 s doubling to 1 h, 10 attempts, about 4 h), then marked failed; retrying and failed notifications are listed on the Channels page with the error (integration test). |
 | Duplicate batches | Dedup token per batch plus a per-table dedup window (integration test and end-to-end check). |
 
 ## 15. Data retention, backup, recovery
@@ -581,8 +610,9 @@ ClickHouse replication/sharding.
   logs 7 d, traces 7 d).
 * Backups: `pg_dump` for PostgreSQL; ClickHouse `BACKUP ... TO Disk/S3`.
   A documented and tested restore procedure is a release blocker (M5).
-* The Data Protection key ring must be backed up with PostgreSQL, otherwise
-  encrypted channel secrets cannot be decrypted after restore.
+* `HOSTLIGHT_SECRET_KEY` (in `deploy/compose/.env`) must be backed up with
+  PostgreSQL, otherwise encrypted notification channel settings cannot be read
+  after a restore and have to be entered again (ADR-017).
 
 ---
 
@@ -854,3 +884,73 @@ ClickHouse replication/sharding.
   Playwright tests on the real stack (setup with the code from the log, sign-in,
   sign-out, admin adds a viewer who cannot manage users, deletion ends the
   viewer's session, password change).
+
+### ADR-017: Alerting as built: signal catalog, outbox notifications, settings encrypted with a configured key
+
+* **Status:** Accepted (2026-12-06, M4) when the maintainer asked to merge PR #12. Proposed earlier the same day. Refines section 8, ADR-010 and parts of sections 9, 12 and 15.
+* **Context:** Alerting is the first feature that writes on a schedule and talks
+  to the outside world. It must stay light on the 2 vCPU / 4 GB target, never
+  lose or duplicate a notification across restarts, keep working when
+  ClickHouse is down, and be useful on day one without writing queries.
+* **Decision:**
+  * **Rules watch signals, not queries.** A catalog of host signals (host not
+    reporting, CPU, memory, swap, disk per mount point, load per CPU) plus "any
+    gauge metric" with label equality filters. Each signal maps to one or two
+    parameterized ClickHouse reads per rule and pass, over all hosts at once.
+    Percent signals are 0 to 100 in rules and notifications. A query language
+    (PromQL-like) was rejected for now: more to learn, more to validate, and
+    host alerts cover the MVP. Monotonic counters (rates) are not alertable yet.
+  * **"No data" is its own signal.** `host_offline` = seconds since the newer of
+    the last heartbeat and the last sample. Other rules treat missing data as
+    "not breaching" except a firing alert, which moves to `no_data` without a
+    notification (expires after 24 h). This avoids one notification per rule
+    when a host dies.
+  * **Evaluator (ADR-010 refined).** A hosted service ticks every 30 s
+    (`Alerting:EvaluationIntervalSeconds`). Values are read first without locks;
+    then one PostgreSQL transaction takes `pg_try_advisory_xact_lock`, applies
+    the state machine (pure, unit-tested), and writes instances, history and
+    outbox rows together. A transaction-level lock instead of a session lock
+    needs no dedicated connection and is released by a crash. Rules edited
+    between read and write are skipped for that pass.
+  * **Outbox dispatcher.** Rows are claimed with `FOR UPDATE SKIP LOCKED` and a
+    2-minute lease, sent outside the transaction, then marked sent or rescheduled
+    (30 s doubling to 1 h, given up after 10 attempts). At-least-once: a crash
+    mid-send repeats one message. One message per alert transition and channel;
+    grouping is not built.
+  * **Channels.** SMTP is server configuration (`Smtp:*`), so mail credentials
+    never sit in the database; an email channel only lists addresses (MailKit).
+    Slack incoming webhooks; Teams through Workflows webhooks with an Adaptive
+    Card (Office 365 connectors are retired); generic webhook with JSON body
+    (`version: 1`) and optional `X-Hostlight-Signature: sha256=<HMAC>`.
+  * **Settings at rest.** Channel settings (webhook URLs carry their own
+    credentials) are AES-256-GCM encrypted under a key derived from
+    `Alerting:SecretKey` (`HOSTLIGHT_SECRET_KEY`, generated by
+    `scripts/dev-env.sh`). Without a key they are stored as JSON and the server
+    and UI warn. The API never returns URLs or secrets (only scheme and host).
+    This replaces the Data Protection key ring of section 12: the server's root
+    file system is read-only and a key ring would need another volume to back up.
+  * **Webhook targets are not restricted** to public addresses: only admins set
+    them, and internal chat servers are the common case for self-hosting. An
+    allowlist setting is left open.
+  * **Roles.** Viewers read rules, alerts, history, channels (redacted) and
+    silences; admins change them (no `editor` role yet).
+  * **Default pack** seeded once by the migration: host not reporting (5 min,
+    critical), high CPU (avg > 90 % over 5 min, for 10 min), high memory (same),
+    disk almost full (> 90 %, for 5 min), disk full (> 97 %, critical). They
+    notify channels that receive every alert, so adding one channel turns on
+    notifications for the whole pack.
+* **Consequences:** Per pass, about one ClickHouse query per enabled rule
+  (two for memory, swap and load) and one short PostgreSQL transaction; at most
+  500 instances per rule. Losing `HOSTLIGHT_SECRET_KEY` means re-entering
+  channel settings. No repeat notifications for long-firing alerts, no grouping,
+  no escalation yet.
+* **Verification:** 40 unit tests (state machine, signal maths, formatting,
+  payloads, encryption, backoff); 8 integration tests against real PostgreSQL
+  and ClickHouse (roles and validation, pending to firing to resolved with one
+  notification each and history, host not reporting with a silence that ends,
+  disk per mount point and no data, real HTTP senders with signature check and
+  retry backoff, email through Mailpit, ClickHouse down, advisory-lock
+  leadership); 7 web tests; Playwright on the real stack with the real agent
+  (channels tested, rule fires, email and webhook delivered, silence, resolve,
+  history, viewer cannot change rules) and the stopped agent raising "host not
+  reporting".

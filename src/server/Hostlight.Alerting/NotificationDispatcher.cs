@@ -1,0 +1,141 @@
+using System.Text.Json;
+using Hostlight.Storage.Postgres;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+
+namespace Hostlight.Alerting;
+
+/// <summary>
+/// Sends outbox rows (notification_deliveries). Rows are claimed with
+/// <c>FOR UPDATE SKIP LOCKED</c> and a 2-minute lease, so several server instances never send
+/// the same row at the same time, and a crash mid-send only causes a retry (at-least-once).
+/// Failures back off exponentially (30 s doubling, capped at 1 h) and give up after
+/// <see cref="AlertingOptions.MaxDeliveryAttempts"/>; failed rows stay visible in the UI.
+/// </summary>
+public sealed class NotificationDispatcher(IServiceScopeFactory scopes, TimeProvider time, IOptions<AlertingOptions> options, DispatchSignal signal,
+    ILogger<NotificationDispatcher> logger) : BackgroundService
+{
+    public const int BatchSize = 20;
+    private static readonly TimeSpan Lease = TimeSpan.FromMinutes(2);
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        if (!options.Value.Enabled)
+        {
+            return;
+        }
+        var interval = TimeSpan.FromSeconds(Math.Clamp(options.Value.DispatchIntervalSeconds, 1, 300));
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try
+            {
+                while (await DispatchOnceAsync(stoppingToken).ConfigureAwait(false) == BatchSize)
+                {
+                    // Full batch: more may be due.
+                }
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception ex) when (AlertEvaluator.IsTransient(ex))
+            {
+                logger.LogWarning("Notification dispatch skipped: {Message}", ex.Message);
+            }
+#pragma warning disable CA1031 // The loop must survive any single failed pass.
+            catch (Exception ex)
+#pragma warning restore CA1031
+            {
+                logger.LogError(ex, "Notification dispatch failed");
+            }
+            try
+            {
+                await signal.WaitAsync(interval, stoppingToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+        }
+    }
+
+    /// <summary>Sends due notifications once; returns how many rows were claimed.</summary>
+    public async Task<int> DispatchOnceAsync(CancellationToken ct = default)
+    {
+        var now = time.GetUtcNow();
+        await using var scope = scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<HostlightDbContext>();
+        var sender = scope.ServiceProvider.GetRequiredService<INotificationSender>();
+        var box = scope.ServiceProvider.GetRequiredService<SecretBox>();
+        var lease = now + Lease;
+
+        var claimed = await db.NotificationDeliveries.FromSql($"""
+            UPDATE notification_deliveries SET next_attempt_at = {lease}, attempts = attempts + 1
+            WHERE id IN (
+                SELECT id FROM notification_deliveries
+                WHERE status = 'pending' AND next_attempt_at <= {now}
+                ORDER BY next_attempt_at, id
+                LIMIT {BatchSize}
+                FOR UPDATE SKIP LOCKED)
+            RETURNING *
+            """).AsNoTracking().ToListAsync(ct).ConfigureAwait(false);
+        if (claimed.Count == 0)
+        {
+            return 0;
+        }
+        var channelIds = claimed.Select(d => d.ChannelId).Distinct().ToList();
+        var channels = await db.NotificationChannels.AsNoTracking().Where(c => channelIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, ct).ConfigureAwait(false);
+
+        foreach (var d in claimed.OrderBy(d => d.CreatedAt))
+        {
+            string? error = null;
+            try
+            {
+                if (!channels.TryGetValue(d.ChannelId, out var ch))
+                {
+                    throw new NotificationException("The channel no longer exists.");
+                }
+                if (!ch.Enabled)
+                {
+                    throw new NotificationException("The channel is turned off.");
+                }
+                var config = JsonSerializer.Deserialize<ChannelConfig>(box.Unprotect(ch.Config), AlertJson.Options)!;
+                var message = JsonSerializer.Deserialize<AlertMessage>(d.Payload, AlertJson.Options)!;
+                await sender.SendAsync(ch.Type, config, message, ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is NotificationException or InvalidOperationException or FormatException or JsonException)
+            {
+                error = ex.Message;
+            }
+
+            var done = time.GetUtcNow();
+            if (error is null)
+            {
+                await db.NotificationDeliveries.Where(x => x.Id == d.Id).ExecuteUpdateAsync(s => s
+                    .SetProperty(x => x.Status, DeliveryStatus.Sent).SetProperty(x => x.SentAt, done).SetProperty(x => x.LastError, (string?)null), ct)
+                    .ConfigureAwait(false);
+                continue;
+            }
+            var giveUp = d.Attempts >= options.Value.MaxDeliveryAttempts;
+            var next = done + Backoff(d.Attempts);
+            if (error.Length > 1000)
+            {
+                error = error[..1000];
+            }
+            await db.NotificationDeliveries.Where(x => x.Id == d.Id).ExecuteUpdateAsync(s => s
+                .SetProperty(x => x.Status, giveUp ? DeliveryStatus.Failed : DeliveryStatus.Pending)
+                .SetProperty(x => x.NextAttemptAt, next)
+                .SetProperty(x => x.LastError, error), ct).ConfigureAwait(false);
+            logger.LogWarning("Notification {DeliveryId} to channel {ChannelId} failed (attempt {Attempt}{GiveUp}): {Error}", d.Id, d.ChannelId, d.Attempts,
+                giveUp ? ", giving up" : "", error);
+        }
+        return claimed.Count;
+    }
+
+    /// <summary>30 s after the first failure, doubling, at most 1 h.</summary>
+    public static TimeSpan Backoff(int attempts) =>
+        TimeSpan.FromSeconds(Math.Min(3600, 30 * Math.Pow(2, Math.Max(0, attempts - 1))));
+}

@@ -121,3 +121,163 @@ export interface User {
 export interface UserListResponse {
   users: User[];
 }
+
+// ---------------------------------------------------------------- alerting (ADR-017)
+
+export type Severity = 'critical' | 'warning' | 'info';
+export type AlertState = 'pending' | 'firing' | 'no_data';
+export type SignalUnit = 'percent' | 'seconds' | 'ratio' | 'value';
+export type Aggregation = 'avg' | 'max' | 'min' | 'last';
+export type Operator = 'above' | 'below';
+export type ChannelType = 'email' | 'slack' | 'teams' | 'webhook';
+
+export interface SignalInfo {
+  id: string;
+  label: string;
+  unit: SignalUnit;
+  uses_window: boolean;
+  description: string;
+  default_operator: Operator;
+  default_threshold: number;
+  filter_keys: string[];
+}
+
+export interface AlertRule {
+  id: string;
+  name: string;
+  description: string | null;
+  enabled: boolean;
+  severity: Severity;
+  signal: string;
+  metric: string | null;
+  filters: Record<string, string>;
+  aggregation: Aggregation;
+  window_seconds: number;
+  operator: Operator;
+  threshold: number;
+  for_seconds: number;
+  host_ids: string[];
+  channel_ids: string[];
+  unit: SignalUnit;
+  created_at: string;
+  updated_at: string;
+  last_evaluated_at: string | null;
+  last_error: string | null;
+  firing: number;
+  pending: number;
+  no_data: number;
+}
+
+export type AlertRuleInput = Pick<
+  AlertRule,
+  'name' | 'severity' | 'signal' | 'aggregation' | 'window_seconds' | 'operator' | 'threshold' | 'for_seconds' | 'host_ids' | 'channel_ids' | 'filters'
+> & { description?: string | null; enabled?: boolean; metric?: string | null };
+
+export interface ActiveAlert {
+  id: string;
+  rule_id: string;
+  rule_name: string;
+  severity: Severity;
+  signal: string;
+  unit: SignalUnit;
+  state: AlertState;
+  value: number | null;
+  operator: Operator;
+  threshold: number;
+  host_id: string | null;
+  host_name: string | null;
+  labels: Record<string, string>;
+  active_since: string;
+  fired_at: string | null;
+  last_evaluated_at: string;
+  silenced: boolean;
+}
+
+export interface ActiveAlertsResponse {
+  alerts: ActiveAlert[];
+  firing: number;
+  pending: number;
+  no_data: number;
+}
+
+export interface AlertEvent {
+  id: string;
+  rule_id: string;
+  rule_name: string;
+  severity: Severity;
+  from_state: string;
+  to_state: string;
+  value: number | null;
+  threshold: number;
+  unit: SignalUnit | null;
+  host_id: string | null;
+  host_name: string | null;
+  labels: Record<string, string>;
+  at: string;
+  silenced: boolean;
+}
+
+export interface AlertHistoryResponse {
+  events: AlertEvent[];
+  next_cursor: string | null;
+}
+
+export interface Channel {
+  id: string;
+  name: string;
+  type: ChannelType;
+  send_all: boolean;
+  enabled: boolean;
+  addresses: string[];
+  url_hint: string | null;
+  has_secret: boolean;
+  created_at: string;
+  updated_at: string;
+  last_status: 'pending' | 'sent' | 'failed' | null;
+  last_at: string | null;
+  last_error: string | null;
+}
+
+export interface ChannelInput {
+  name: string;
+  type?: ChannelType;
+  send_all: boolean;
+  enabled: boolean;
+  addresses?: string[];
+  url?: string;
+  secret?: string;
+}
+
+export interface ChannelListResponse {
+  channels: Channel[];
+  encrypted_at_rest: boolean;
+  email_configured: boolean;
+}
+
+export interface Delivery {
+  id: string;
+  channel_id: string;
+  channel_name: string | null;
+  kind: string;
+  status: 'pending' | 'sent' | 'failed';
+  attempts: number;
+  last_error: string | null;
+  title: string;
+  created_at: string;
+  sent_at: string | null;
+  next_attempt_at: string;
+}
+
+export interface Silence {
+  id: string;
+  rule_id: string | null;
+  rule_name: string | null;
+  host_id: string | null;
+  host_name: string | null;
+  starts_at: string;
+  ends_at: string;
+  comment: string;
+  created_by: string;
+  created_at: string;
+  active: boolean;
+}

@@ -7,7 +7,11 @@ namespace Hostlight.Query;
 /// <summary>Latest value of one series for one host.</summary>
 public sealed record LatestValue(string AgentId, string Metric, IReadOnlyDictionary<string, string> Labels, double Value, DateTimeOffset At);
 
-/// <summary>Metric reads needed by the query API.</summary>
+/// <summary>Aggregates of one series over a window (alert evaluation).</summary>
+public sealed record WindowStats(string AgentId, IReadOnlyDictionary<string, string> Labels, string MetricType, double Avg, double Min, double Max,
+    double Last, DateTimeOffset LastAt, long Count);
+
+/// <summary>Metric reads needed by the query API and alert evaluation.</summary>
 public interface IMetricStore
 {
     Task<IReadOnlyList<SeriesMeta>> FindSeriesAsync(string tenantId, string agentId, IReadOnlyList<string> metrics, int limit, CancellationToken ct);
@@ -19,6 +23,16 @@ public interface IMetricStore
         DateTimeOffset since, CancellationToken ct);
 
     Task<IReadOnlyList<(string Metric, string Unit, string Type)>> ListMetricsAsync(string tenantId, string agentId, CancellationToken ct);
+
+    /// <summary>
+    /// Per-series avg/min/max/last of one metric over [rangeStart, rangeEnd) for every host, keeping only series
+    /// whose labels equal <paramref name="filters"/>.
+    /// </summary>
+    Task<IReadOnlyList<WindowStats>> ReadWindowAsync(string tenantId, string metric, IReadOnlyDictionary<string, string> filters,
+        DateTimeOffset rangeStart, DateTimeOffset rangeEnd, CancellationToken ct);
+
+    /// <summary>Time of the newest sample per host since <paramref name="since"/> (any metric).</summary>
+    Task<IReadOnlyDictionary<string, DateTimeOffset>> ReadLastSeenAsync(string tenantId, string probeMetric, DateTimeOffset since, CancellationToken ct);
 }
 
 /// <summary>
@@ -154,6 +168,100 @@ public sealed class ClickHouseMetricStore(ClickHouseClient client) : IMetricStor
         }, Limits, ct).ConfigureAwait(false);
         return [.. rows.Select(r => (r[0].GetString()!, r[1].GetString()!, r[2].GetString()!))];
     }
+
+    /// <summary>At most this many label filters per rule, so SQL size stays bounded.</summary>
+    public const int MaxFilters = 8;
+
+    public async Task<IReadOnlyList<WindowStats>> ReadWindowAsync(string tenantId, string metric, IReadOnlyDictionary<string, string> filters,
+        DateTimeOffset rangeStart, DateTimeOffset rangeEnd, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(filters);
+        if (filters.Count > MaxFilters)
+        {
+            throw new ArgumentException($"At most {MaxFilters} label filters.", nameof(filters));
+        }
+        var p = new Dictionary<string, string>
+        {
+            ["tenant"] = tenantId,
+            ["metric"] = metric,
+            ["agent_label"] = AgentLabel,
+            ["from"] = rangeStart.ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture),
+            ["to"] = rangeEnd.ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture),
+        };
+        var where = new System.Text.StringBuilder();
+        var n = 0;
+        foreach (var (k, v) in filters.OrderBy(f => f.Key, StringComparer.Ordinal))
+        {
+            // Keys and values are parameters; only the parameter names are part of the SQL text.
+            where.Append(CultureInfo.InvariantCulture, $" AND labels[{{fk{n}:String}}] = {{fv{n}:String}}");
+            p[$"fk{n}"] = k;
+            p[$"fv{n}"] = v;
+            n++;
+        }
+        var sql = $$"""
+            WITH series AS
+            (
+                SELECT series_id, any(labels) AS lbls, any(metric_type) AS mtype
+                FROM metric_series
+                WHERE tenant_id = {tenant:String} AND metric_name = {metric:String}{{where}}
+                GROUP BY series_id
+            )
+            SELECT lbls[{agent_label:String}], lbls, mtype, w.a, w.mn, w.mx, w.l, w.t, w.c
+            FROM
+            (
+                SELECT series_id, avg(value) AS a, min(value) AS mn, max(value) AS mx, argMax(value, ts) AS l,
+                    toUnixTimestamp64Milli(max(ts)) AS t, count() AS c
+                FROM metric_samples
+                WHERE tenant_id = {tenant:String} AND metric_name = {metric:String}
+                    AND series_id IN (SELECT series_id FROM series)
+                    AND ts >= fromUnixTimestamp64Milli({from:Int64}) AND ts < fromUnixTimestamp64Milli({to:Int64})
+                GROUP BY series_id
+            ) AS w
+            INNER JOIN series USING (series_id)
+            """;
+        var rows = await client.QueryRowsAsync(sql, p, Limits, ct).ConfigureAwait(false);
+        return [.. rows.Select(r => new WindowStats(r[0].GetString()!, Labels(r[1]), r[2].GetString()!, Num(r[3]), Num(r[4]), Num(r[5]), Num(r[6]),
+            DateTimeOffset.FromUnixTimeMilliseconds(r[7].GetInt64()), ParseCount(r[8])))];
+    }
+
+    public async Task<IReadOnlyDictionary<string, DateTimeOffset>> ReadLastSeenAsync(string tenantId, string probeMetric, DateTimeOffset since,
+        CancellationToken ct)
+    {
+        const string sql = """
+            SELECT lbls[{agent_label:String}] AS agent, toUnixTimestamp64Milli(max(l.t))
+            FROM
+            (
+                SELECT series_id, max(ts) AS t
+                FROM metric_samples
+                WHERE tenant_id = {tenant:String} AND metric_name = {metric:String} AND ts >= fromUnixTimestamp64Milli({since:Int64})
+                GROUP BY series_id
+            ) AS l
+            INNER JOIN
+            (
+                SELECT series_id, any(labels) AS lbls FROM metric_series
+                WHERE tenant_id = {tenant:String} AND metric_name = {metric:String}
+                GROUP BY series_id
+            ) AS s USING (series_id)
+            GROUP BY agent
+            """;
+        var rows = await client.QueryRowsAsync(sql, new Dictionary<string, string>
+        {
+            ["tenant"] = tenantId,
+            ["metric"] = probeMetric,
+            ["agent_label"] = AgentLabel,
+            ["since"] = since.ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture),
+        }, Limits, ct).ConfigureAwait(false);
+        var result = new Dictionary<string, DateTimeOffset>(StringComparer.Ordinal);
+        foreach (var r in rows)
+        {
+            result[r[0].GetString()!] = DateTimeOffset.FromUnixTimeMilliseconds(r[1].GetInt64());
+        }
+        return result;
+    }
+
+    /// <summary>UInt64 arrives as a JSON string unless output_format_json_quote_64bit_integers=0.</summary>
+    private static long ParseCount(JsonElement e) =>
+        e.ValueKind == JsonValueKind.String ? long.Parse(e.GetString()!, CultureInfo.InvariantCulture) : e.GetInt64();
 
     /// <summary>NaN and infinity arrive as null (output_format_json_quote_denormals=0).</summary>
     private static double Num(JsonElement e) => e.ValueKind == JsonValueKind.Number ? e.GetDouble() : double.NaN;

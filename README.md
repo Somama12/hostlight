@@ -2,7 +2,8 @@
 
 > **Status: pre-alpha.** Linux host monitoring works end to end: the agent
 > reports over OpenTelemetry, the server stores metrics in ClickHouse, and the
-> web dashboard shows them behind a sign-in with admin and viewer roles. See
+> web dashboard shows them behind a sign-in with admin and viewer roles, and
+> alerts notify you by email, Slack, Teams or webhook. See
 > [`context/progress-track.md`](context/progress-track.md).
 
 Self-hosted, open-source observability for small teams: metrics, logs and alerts
@@ -26,10 +27,14 @@ in minutes, built on OpenTelemetry.
 * Time ranges from 15 minutes to 7 days, automatic refresh, shareable URLs
 * User accounts: first-run administrator setup, sign-in and sign-out, admin
   and viewer roles, user management, password change, account lockout
-* Query API (`/api/v1/hosts...`) used by the dashboard, available only to
-  signed-in users
+* Alerting: a default set of host alerts (host not reporting, high CPU, high
+  memory, disk almost full, disk full), your own rules on any host signal or
+  gauge metric, notifications by email, Slack, Microsoft Teams or webhook when
+  an alert fires and when it resolves, silences, and 30 days of alert history
+* Query API (`/api/v1/hosts...`, `/api/v1/alerts...`) used by the dashboard,
+  available only to signed-in users
 
-Next: log management and alerting. See the
+Next: log management. See the
 roadmap in [`context/progress-track.md`](context/progress-track.md).
 
 ## Install
