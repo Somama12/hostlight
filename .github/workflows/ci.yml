@@ -189,4 +189,4 @@ jobs:
           retention-days: 14
       - name: Server logs on failure
         if: failure()
-        run: docker compose -f deploy/compose/compose.yaml logs --no-color server
+        run: docker compose -f deploy/compose/compose.yaml -f deploy/compose/compose.e2e.yaml logs --no-color server

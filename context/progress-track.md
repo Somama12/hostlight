@@ -4,17 +4,17 @@
 > tests and documentation are all satisfactory. Status markers:
 > `[ ]` not started · `[~]` in progress · `[!]` blocked · `[x]` done.
 
-Last updated: 2026-12-06 (M2.1)
+Last updated: 2026-12-06 (M4)
 
 ## Current status
 
 | | |
 |---|---|
 | Project stage | Building the MVP |
-| Current milestone | M2.1 (user accounts and sign-in): merged (PR #11); next milestone not chosen yet |
-| Overall status | Agent to dashboard works end to end behind sign-in: first-run admin setup, admin and viewer roles, user management; ADR-013 to ADR-016 accepted |
-| Code written | Go agent (`src/agent`), ASP.NET Core server (`src/server`) with Query module and user accounts, React dashboard (`src/web`), tests (`tests/server`, Go and web tests next to code, Playwright in `src/web/e2e`), Compose stack, server image with UI, CI |
-| Published | <https://github.com/Somama12/hostlight> (public since 2026-12-05) |
+| Current milestone | M4 (alerting): built and verified, pull request open; ADR-017 proposed. M3 (logs) is next |
+| Overall status | Agent to dashboard works end to end behind sign-in, with alert rules on host metrics, notifications by email, Slack, Teams and webhook, silences and alert history; ADR-013 to ADR-016 accepted, ADR-017 proposed |
+| Code written | Go agent (`src/agent`), ASP.NET Core server (`src/server`) with Query module and user accounts, alerting module (`Hostlight.Alerting`), React dashboard (`src/web`), tests (`tests/server`, Go and web tests next to code, Playwright in `src/web/e2e`), Compose stack, server image with UI, CI |
+| Published | <https://github.com/Somama12/hostlight> (private since 2026-12-06, at the maintainer's request) |
 
 ### Decisions (approved by the maintainer, 2026-12-05)
 
@@ -49,9 +49,12 @@ Last updated: 2026-12-06 (M2.1)
    injected locally (not committed); GitHub runners build the Dockerfile as is.
 5. **Authentication:** built in M2.1 (ADR-016, accepted 2026-12-06). Still missing:
    API keys for automation, audit log, OIDC (M7).
-6. **Repository visibility:** the maintainer asked on 2026-12-05 to keep the
-   repository private, but it has been public since 2026-12-05 by an earlier
-   approval. Not changed; awaiting the maintainer's decision.
+6. **Repository visibility:** private since 2026-12-06 at the maintainer's request.
+7. **Alerting (M4):** ADR-017 needs the maintainer's acceptance. Still missing:
+   an allowlist or block of private addresses for webhook targets (SSRF; admins
+   only can set them today), repeat notifications for long-firing alerts,
+   grouping of several alerts into one message. Back up `HOSTLIGHT_SECRET_KEY`:
+   without it, stored channel secrets cannot be decrypted.
 
 ## M0 - Project foundation
 
@@ -287,12 +290,48 @@ All results from runs on 2026-12-06 in the cloud workspace (Ubuntu 24.04,
 
 ## M4 - Alerting
 
-- [ ] Alert rule model and UI
-- [ ] Evaluator with leader lock and persisted state machine
-- [ ] Outbox-based notifications: email, Slack, Microsoft Teams, webhook
-- [ ] Recovery notifications, deduplication, silences
-- [ ] Alert history
-- [ ] Default alert pack for hosts
+Status: built and verified on branch `claude/project-thread-u4plut`, pull request
+open. Built before M3 at the maintainer's choice (2026-12-06). All results from
+runs on 2026-12-06 in the cloud workspace (Ubuntu 24.04, 4 vCPU).
+
+- [~] ADR-017 proposed: evaluation inside the server, one evaluator at a time
+      through a PostgreSQL advisory lock, state and history in PostgreSQL,
+      notifications through an outbox table
+- [x] Alert rule model and UI: host offline, CPU, memory, swap, disk (one alert
+      per mount point), load per CPU, and any gauge metric with label filters;
+      threshold over a window (avg, max, min, latest) held for a duration; host
+      scope by name; admins manage, viewers read
+- [x] Evaluator with leader lock and persisted state machine (ok, pending,
+      firing, no data); ClickHouse errors recorded per rule without stopping
+      the others
+- [x] Outbox-based notifications: email (SMTP via MailKit), Slack, Microsoft
+      Teams (Workflows webhook with an Adaptive Card), generic webhook (JSON,
+      optional HMAC-SHA256 signature); retries with backoff for about 4 hours;
+      channel secrets encrypted with AES-256-GCM (`HOSTLIGHT_SECRET_KEY`)
+- [x] Recovery notifications, deduplication, silences (by rule, host or both,
+      5 minutes to 30 days; silences stop notifications, not evaluation)
+- [x] Alert history (30 days by default) and a list of undelivered notifications
+- [x] Default alert pack for hosts, seeded by the migration: host not
+      reporting, high CPU, high memory, disk almost full, disk full
+- [x] Dashboard: Alerts page (active and history), firing count in the
+      navigation, alert banner on the host page, rule editor with a live
+      preview, Silences and Channels pages with a Test button
+- [x] Tests
+  - Server unit tests: 123 pass (40 new). Integration tests (real PostgreSQL 18,
+    ClickHouse 26.8, Mailpit): 59 pass (8 new: default rules and roles, CPU
+    alert from pending to firing to resolved with one notification each, host
+    offline with a silence, disk alerts per mount point and no data, webhook,
+    Slack and Teams payloads with retry backoff, email through Mailpit,
+    ClickHouse outage, only the advisory lock holder evaluates).
+  - Web unit tests (Vitest): 38 pass (7 new). ESLint and `tsc` clean.
+  - Playwright: 18 tests in `scripts/e2e.sh` (3 new: channels and test sends,
+    a rule that fires, notifies, is silenced and resolves, viewers read-only).
+- [x] End to end: `scripts/e2e.sh 60` passed on a fresh stack with Mailpit and a
+      webhook sink, including a final phase where the agent stops and "Host not
+      reporting" fires (60 s threshold) and reaches the webhook. Idle memory:
+      server 203 MiB, PostgreSQL 27 MiB, ClickHouse 113 MiB, agent 14.6 MiB.
+- [ ] Private-address protection for webhook targets
+- [ ] Repeat notifications and grouping
 
 ## M5 - First release (v0.1) readiness
 
@@ -328,3 +367,4 @@ All results from runs on 2026-12-06 in the cloud workspace (Ubuntu 24.04,
 - 2026-12-05: M1 implemented: agent, enrollment, OTLP ingestion, ClickHouse storage, e2e and CI.
 - 2026-12-05: M1 merged to `main` (PR #5); Dependabot Actions bumps merged (PRs #1-#3).
 - 2026-12-05: ADR-013 to ADR-015 accepted; M2 dashboard and query API built and verified.
+- 2026-12-06: M2.1 user accounts merged (PR #11); M4 alerting built and verified ahead of M3.

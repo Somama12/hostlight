@@ -954,4 +954,3 @@ ClickHouse replication/sharding.
   (channels tested, rule fires, email and webhook delivered, silence, resolve,
   history, viewer cannot change rules) and the stopped agent raising "host not
   reporting".
-
