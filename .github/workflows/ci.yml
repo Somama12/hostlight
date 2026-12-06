@@ -219,4 +219,6 @@ jobs:
         run: scripts/test-backup-restore.sh
       - name: Logs on failure
         if: failure()
-        run: docker compose -f deploy/compose/compose.yaml logs --no-color --tail 200
+        run: |
+          sudo chown "$(id -u):$(id -g)" deploy/compose/.env || true
+          docker compose -f deploy/compose/compose.yaml logs --no-color --tail 200
