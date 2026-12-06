@@ -6,14 +6,13 @@ import { makeRouter } from '../router';
 /** Renders the real app (router + query client) at a URL. */
 export function renderAt(url: string) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const router = makeRouter();
-  router.update({ history: createMemoryHistory({ initialEntries: [url] }) });
+  const router = makeRouter(queryClient, createMemoryHistory({ initialEntries: [url] }));
   const result = render(
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router} />
     </QueryClientProvider>,
   );
-  return { ...result, router };
+  return { ...result, router, queryClient };
 }
 
 export function jsonResponse(body: unknown, status = 200) {

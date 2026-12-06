@@ -1,0 +1,189 @@
+using Hostlight.Domain;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Options;
+
+namespace Hostlight.ControlPlane.Identity;
+
+public sealed record UserInfo(Guid Id, string UserName, string DisplayName, string Role);
+public sealed record SessionResponse(bool SetupRequired, UserInfo? User);
+public sealed record SetupRequest(string? SetupCode, string? UserName, string? DisplayName, string? Password);
+public sealed record LoginRequest(string? UserName, string? Password);
+public sealed record ChangePasswordRequest(string? CurrentPassword, string? NewPassword);
+public sealed record CreateUserRequest(string? UserName, string? DisplayName, string? Password, string? Role);
+public sealed record UserListResponse(IReadOnlyList<UserView> Users);
+
+/// <summary>
+/// Sign-in, first-run setup and user management (ADR-016). Every state-changing
+/// request must carry <see cref="ClientHeader"/>: browsers cannot add it to a
+/// cross-site request without a CORS preflight, which this server never grants,
+/// so it complements the SameSite=Strict cookie against CSRF.
+/// </summary>
+public static class IdentityEndpoints
+{
+    public const string AuthRateLimitPolicy = "auth";
+    public const string ClientHeader = "X-Hostlight-Client";
+
+    public static IEndpointRouteBuilder MapIdentityEndpoints(this IEndpointRouteBuilder app)
+    {
+        var auth = app.MapGroup("/api/v1/auth").AddEndpointFilter(RequireClientHeader).AddEndpointFilter(MapUnavailable);
+        auth.MapGet("/session", GetSessionAsync);
+        auth.MapPost("/setup", SetupAsync).RequireRateLimiting(AuthRateLimitPolicy);
+        auth.MapPost("/login", LoginAsync).RequireRateLimiting(AuthRateLimitPolicy);
+        auth.MapPost("/logout", LogoutAsync);
+        auth.MapPost("/password", ChangePasswordAsync).RequireAuthorization(AuthPolicies.Viewer).RequireRateLimiting(AuthRateLimitPolicy);
+
+        var users = app.MapGroup("/api/v1/users").RequireAuthorization(AuthPolicies.Admin)
+            .AddEndpointFilter(RequireClientHeader).AddEndpointFilter(MapUnavailable);
+        users.MapGet("", async (UserService svc, CancellationToken ct) => Results.Ok(new UserListResponse(await svc.ListAsync(ct).ConfigureAwait(false))));
+        users.MapPost("", CreateUserAsync);
+        users.MapDelete("/{id:guid}", DeleteUserAsync);
+        return app;
+    }
+
+    private static async Task<IResult> GetSessionAsync(HttpContext http, UserService svc, CancellationToken ct)
+    {
+        var result = await http.AuthenticateAsync(SessionAuthenticationHandler.SchemeName).ConfigureAwait(false);
+        if (result.Failure is IdentityUnavailableException ex)
+        {
+            throw new IdentityUnavailableException(ex.Message, ex);
+        }
+        var user = result.Succeeded ? SessionAuthenticationHandler.FromPrincipal(result.Principal) : null;
+        if (user is null && http.Request.Cookies.ContainsKey(SessionAuthenticationHandler.CookieName))
+        {
+            DeleteCookie(http);
+        }
+        var setupRequired = user is null && await svc.IsSetupRequiredAsync(ct).ConfigureAwait(false);
+        http.Response.Headers.CacheControl = "no-store";
+        return Results.Ok(new SessionResponse(setupRequired, user is null ? null : Info(user)));
+    }
+
+    private static async Task<IResult> SetupAsync(HttpContext http, SetupRequest req, UserService svc, IOptions<AuthOptions> options, CancellationToken ct)
+    {
+        var result = await svc.SetupAsync(req.SetupCode, req.UserName, req.DisplayName, req.Password,
+            UserAgent(http), Ip(http), ct).ConfigureAwait(false);
+        switch (result)
+        {
+            case SetupResult.Success s:
+                SetCookie(http, s.Session, options.Value);
+                return Results.Ok(new SessionResponse(false, Info(s.Session.User)));
+            case SetupResult.WrongCode:
+                return Results.Problem(statusCode: StatusCodes.Status401Unauthorized, title: "Wrong setup code",
+                    detail: "The setup code does not match. Find it in the server log: docker compose logs server | grep 'setup code'.");
+            case SetupResult.AlreadyDone:
+                return Results.Problem(statusCode: StatusCodes.Status409Conflict, title: "Setup already done",
+                    detail: "An administrator already exists. Sign in instead.");
+            case SetupResult.Invalid i:
+                return Invalid(i.Detail);
+            default:
+                throw new InvalidOperationException("Unexpected setup result.");
+        }
+    }
+
+    private static async Task<IResult> LoginAsync(HttpContext http, LoginRequest req, UserService svc, IOptions<AuthOptions> options, CancellationToken ct)
+    {
+        var result = await svc.LoginAsync(req.UserName, req.Password, UserAgent(http), Ip(http), ct).ConfigureAwait(false);
+        switch (result)
+        {
+            case LoginResult.Success s:
+                SetCookie(http, s.Session, options.Value);
+                return Results.Ok(new SessionResponse(false, Info(s.Session.User)));
+            case LoginResult.LockedOut l:
+                http.Response.Headers.RetryAfter = Math.Max(1, (int)Math.Ceiling((l.Until - DateTimeOffset.UtcNow).TotalSeconds)).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                return Results.Problem(statusCode: StatusCodes.Status401Unauthorized, title: "Account locked",
+                    detail: "Too many failed sign-ins. Try again in a few minutes, or ask an administrator to reset the password.");
+            default:
+                return Results.Problem(statusCode: StatusCodes.Status401Unauthorized, title: "Sign-in failed",
+                    detail: "The user name or password is not correct.");
+        }
+    }
+
+    private static async Task<IResult> LogoutAsync(HttpContext http, UserService svc, CancellationToken ct)
+    {
+        await svc.RevokeSessionAsync(http.Request.Cookies[SessionAuthenticationHandler.CookieName], ct).ConfigureAwait(false);
+        DeleteCookie(http);
+        return Results.NoContent();
+    }
+
+    private static async Task<IResult> ChangePasswordAsync(HttpContext http, ChangePasswordRequest req, UserService svc, CancellationToken ct)
+    {
+        var who = SessionAuthenticationHandler.FromPrincipal(http.User)!;
+        return await svc.ChangePasswordAsync(who, req.CurrentPassword, req.NewPassword, ct).ConfigureAwait(false) switch
+        {
+            UserChangeResult.Success => Results.NoContent(),
+            UserChangeResult.Invalid i => Invalid(i.Detail),
+            _ => Results.Problem(statusCode: StatusCodes.Status401Unauthorized, title: "Sign-in required", detail: "Your account no longer exists."),
+        };
+    }
+
+    private static async Task<IResult> CreateUserAsync(CreateUserRequest req, UserService svc, CancellationToken ct) =>
+        await svc.CreateUserAsync(req.UserName, req.DisplayName, req.Password, req.Role, ct).ConfigureAwait(false) switch
+        {
+            UserChangeResult.Success s => Results.Created($"/api/v1/users/{s.User.Id}", s.User),
+            UserChangeResult.Conflict c => Results.Problem(statusCode: StatusCodes.Status409Conflict, title: "User exists", detail: c.Detail),
+            UserChangeResult.Invalid i => Invalid(i.Detail),
+            _ => throw new InvalidOperationException("Unexpected result."),
+        };
+
+    private static async Task<IResult> DeleteUserAsync(HttpContext http, Guid id, UserService svc, CancellationToken ct)
+    {
+        var who = SessionAuthenticationHandler.FromPrincipal(http.User)!;
+        return await svc.DeleteUserAsync(id, who.UserId, ct).ConfigureAwait(false) switch
+        {
+            UserChangeResult.Success => Results.NoContent(),
+            UserChangeResult.NotFound => Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "User not found", detail: "No user has this id."),
+            UserChangeResult.Invalid i => Results.Problem(statusCode: StatusCodes.Status409Conflict, title: "Cannot delete user", detail: i.Detail),
+            _ => throw new InvalidOperationException("Unexpected result."),
+        };
+    }
+
+    private static async ValueTask<object?> RequireClientHeader(EndpointFilterInvocationContext ctx, EndpointFilterDelegate next)
+    {
+        var req = ctx.HttpContext.Request;
+        if (!HttpMethods.IsGet(req.Method) && !HttpMethods.IsHead(req.Method) && string.IsNullOrEmpty(req.Headers[ClientHeader]))
+        {
+            return Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: "Missing client header",
+                detail: $"State-changing requests must send the {ClientHeader} header.");
+        }
+        return await next(ctx).ConfigureAwait(false);
+    }
+
+    private static async ValueTask<object?> MapUnavailable(EndpointFilterInvocationContext ctx, EndpointFilterDelegate next)
+    {
+        try
+        {
+            return await next(ctx).ConfigureAwait(false);
+        }
+        catch (IdentityUnavailableException)
+        {
+            ctx.HttpContext.Response.Headers.RetryAfter = "10";
+            return Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: "Service unavailable",
+                detail: "The user database (PostgreSQL) is unavailable. Try again shortly.");
+        }
+    }
+
+    private static void SetCookie(HttpContext http, NewSession session, AuthOptions options) =>
+        http.Response.Cookies.Append(SessionAuthenticationHandler.CookieName, session.Token, new CookieOptions
+        {
+            HttpOnly = true,
+            SameSite = SameSiteMode.Strict,
+            Secure = options.SecureCookie ?? http.Request.IsHttps,
+            Path = "/",
+            Expires = session.User.ExpiresAt,
+            IsEssential = true,
+        });
+
+    private static void DeleteCookie(HttpContext http) =>
+        http.Response.Cookies.Delete(SessionAuthenticationHandler.CookieName, new CookieOptions { Path = "/", SameSite = SameSiteMode.Strict, HttpOnly = true });
+
+    private static UserInfo Info(SessionUser u) => new(u.UserId, u.UserName, u.DisplayName, u.Role);
+
+    private static IResult Invalid(string detail) =>
+        Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: "Invalid request", detail: detail);
+
+    private static string? UserAgent(HttpContext http) => http.Request.Headers.UserAgent.ToString() is { Length: > 0 } ua ? ua : null;
+
+    private static string? Ip(HttpContext http) => http.Connection.RemoteIpAddress?.ToString();
+}

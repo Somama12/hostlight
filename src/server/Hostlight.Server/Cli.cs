@@ -1,5 +1,6 @@
 using System.Globalization;
 using Hostlight.ControlPlane;
+using Hostlight.ControlPlane.Identity;
 
 namespace Hostlight.Server;
 
@@ -14,12 +15,15 @@ internal static class Cli
             hostlight-server enrollment-token create [--ttl 24h] [--max-uses N] [--description TEXT]
             hostlight-server agents list
             hostlight-server agents revoke <agent-id>
+            hostlight-server users list
+            hostlight-server users create <user-name> [--role admin|viewer] [--display-name TEXT]   (password on stdin)
+            hostlight-server users reset-password <user-name>                                     (password on stdin)
         """;
 
     public static bool IsCommand(string[] args) =>
-        args.Length > 0 && args[0] is "migrate" or "enrollment-token" or "agents" or "help" or "--help";
+        args.Length > 0 && args[0] is "migrate" or "enrollment-token" or "agents" or "users" or "help" or "--help";
 
-    public static async Task<int> RunAsync(string[] args, IServiceProvider services, TextWriter stdout, TextWriter stderr)
+    public static async Task<int> RunAsync(string[] args, IServiceProvider services, TextWriter stdout, TextWriter stderr, TextReader? stdin = null)
     {
         try
         {
@@ -44,6 +48,12 @@ internal static class Cli
                     }
                     await stdout.WriteLineAsync($"Agent {id} revoked. Its key stops working within {AgentAuthenticator.ValidTtl.TotalSeconds:0} s.").ConfigureAwait(false);
                     return 0;
+                case ["users", "list"]:
+                    return await ListUsersAsync(services, stdout).ConfigureAwait(false);
+                case ["users", "create", var name, .. var opts]:
+                    return await CreateUserAsync(name, opts, services, stdin ?? Console.In, stdout, stderr).ConfigureAwait(false);
+                case ["users", "reset-password", var name]:
+                    return await ResetPasswordAsync(name, services, stdin ?? Console.In, stdout, stderr).ConfigureAwait(false);
                 default:
                     await stdout.WriteLineAsync(Usage).ConfigureAwait(false);
                     return args is ["help"] or ["--help"] ? 0 : 2;
@@ -94,6 +104,81 @@ internal static class Cli
             await stdout.WriteLineAsync($"{a.Id,-36}  {Trim(a.HostName, 24),-24}  {Trim(a.OsDescription ?? "", 28),-28}  {Trim(a.AgentVersion ?? "", 12),-12}  {hb,-20}  {status}").ConfigureAwait(false);
         }
         return 0;
+    }
+
+    private static async Task<int> ListUsersAsync(IServiceProvider services, TextWriter stdout)
+    {
+        await using var scope = services.CreateAsyncScope();
+        var users = await scope.ServiceProvider.GetRequiredService<UserService>().ListAsync().ConfigureAwait(false);
+        await stdout.WriteLineAsync($"{"USER",-24}  {"ROLE",-8}  {"DISPLAY NAME",-24}  LAST SIGN-IN (UTC)").ConfigureAwait(false);
+        foreach (var u in users)
+        {
+            var last = u.LastLoginAt?.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) ?? "never";
+            await stdout.WriteLineAsync($"{Trim(u.UserName, 24),-24}  {u.Role,-8}  {Trim(u.DisplayName, 24),-24}  {last}").ConfigureAwait(false);
+        }
+        return 0;
+    }
+
+    private static async Task<int> CreateUserAsync(string name, string[] opts, IServiceProvider services, TextReader stdin, TextWriter stdout, TextWriter stderr)
+    {
+        var role = Hostlight.Domain.Roles.Viewer;
+        string? displayName = null;
+        for (var i = 0; i < opts.Length; i++)
+        {
+            var value = i + 1 < opts.Length ? opts[i + 1] : throw new ArgumentException($"Missing value for {opts[i]}.");
+            switch (opts[i])
+            {
+                case "--role": role = value; break;
+                case "--display-name": displayName = value; break;
+                default: throw new ArgumentException($"Unknown option {opts[i]}.");
+            }
+            i++;
+        }
+        var password = await ReadPasswordAsync(stdin).ConfigureAwait(false);
+        await using var scope = services.CreateAsyncScope();
+        switch (await scope.ServiceProvider.GetRequiredService<UserService>().CreateUserAsync(name, displayName, password, role).ConfigureAwait(false))
+        {
+            case UserChangeResult.Success s:
+                await stdout.WriteLineAsync($"User {s.User.UserName} created with role {s.User.Role}.").ConfigureAwait(false);
+                return 0;
+            case UserChangeResult.Invalid r:
+                await stderr.WriteLineAsync(r.Detail).ConfigureAwait(false);
+                return 2;
+            case UserChangeResult.Conflict c:
+                await stderr.WriteLineAsync(c.Detail).ConfigureAwait(false);
+                return 1;
+            default:
+                return 1;
+        }
+    }
+
+    private static async Task<int> ResetPasswordAsync(string name, IServiceProvider services, TextReader stdin, TextWriter stdout, TextWriter stderr)
+    {
+        var password = await ReadPasswordAsync(stdin).ConfigureAwait(false);
+        await using var scope = services.CreateAsyncScope();
+        switch (await scope.ServiceProvider.GetRequiredService<UserService>().ResetPasswordAsync(name, password).ConfigureAwait(false))
+        {
+            case UserChangeResult.Success s:
+                await stdout.WriteLineAsync($"Password reset for {s.User.UserName}; lockout cleared and all of their sessions ended.").ConfigureAwait(false);
+                return 0;
+            case UserChangeResult.Invalid r:
+                await stderr.WriteLineAsync(r.Detail).ConfigureAwait(false);
+                return 2;
+            default:
+                await stderr.WriteLineAsync($"No user named {name}.").ConfigureAwait(false);
+                return 1;
+        }
+    }
+
+    /// <summary>First line of stdin, so passwords never appear in the process list or shell history.</summary>
+    private static async Task<string> ReadPasswordAsync(TextReader stdin)
+    {
+        if (!Console.IsInputRedirected)
+        {
+            await Console.Error.WriteAsync("Password: ").ConfigureAwait(false);
+        }
+        var line = await stdin.ReadLineAsync().ConfigureAwait(false);
+        return line ?? throw new ArgumentException("Give the password on standard input, e.g. printf '%s\\n' \"$PASSWORD\" | hostlight-server users create alice");
     }
 
     private static string Trim(string s, int n) => s.Length <= n ? s : s[..(n - 1)] + "…";

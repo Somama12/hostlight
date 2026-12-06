@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './auth';
 
 // Runs while ClickHouse is stopped (E2E_PHASE=clickhouse-down).
 test.skip(process.env.E2E_PHASE !== 'clickhouse-down', 'only while ClickHouse is stopped');

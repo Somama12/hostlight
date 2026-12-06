@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # End-to-end check of the whole product on this Linux host:
 #   1. start the full stack with Docker Compose (server image includes the web UI)
-#   2. browser test: a fresh install shows the "no hosts" state
+#   2. browser tests: first-run setup with the code from the server log, sign-in
+#      and sign-out, then the "no hosts" state
 #   3. enroll and run the real agent on this host
 #   4. verify metrics and inventory in ClickHouse and PostgreSQL
 #   5. browser tests against the live dashboard (all charts, all time ranges)
+#      and user management (admin adds a viewer; the viewer cannot manage users)
 #   6. stop ClickHouse, then PostgreSQL: API and UI degrade as designed and recover
 #   7. record resource usage
 #
@@ -23,6 +25,12 @@ web="${root}/src/web"
 dc() { docker compose -f "${compose_dir}/compose.yaml" ${COMPOSE_EXTRA:-} "$@"; }
 work="$(mktemp -d)"
 agent_pid=""
+setup_code=""
+admin_user="e2e-admin"
+admin_password="e2e-$(head -c 12 /dev/urandom | base64 | tr -dc 'A-Za-z0-9')"
+jar="${work}/cookies"
+# Signed-in API calls: the session cookie from the admin's sign-in.
+api() { curl -fsS -b "${jar}" "$@"; }
 base="http://127.0.0.1:8080"
 
 cleanup() {
@@ -34,7 +42,8 @@ trap cleanup EXIT
 
 ui() {
   [[ "${E2E_SKIP_UI:-0}" == "1" ]] && return 0
-  (cd "${web}" && E2E_PHASE="$1" E2E_HOST_NAME="${host}" HOSTLIGHT_URL="${base}" npx playwright test)
+  (cd "${web}" && E2E_PHASE="$1" E2E_HOST_NAME="${host}" HOSTLIGHT_URL="${base}" \
+    E2E_SETUP_CODE="${setup_code}" E2E_ADMIN_USER="${admin_user}" E2E_ADMIN_PASSWORD="${admin_password}" npx playwright test)
 }
 
 wait_ready() {
@@ -58,8 +67,25 @@ echo "==> Starting the stack"
 dc up -d --build --wait --wait-timeout 300
 wait_ready
 
-echo "==> UI on a fresh install"
+echo "==> First-run setup"
+# The server prints a one-time setup code while no user exists (ADR-016).
+setup_code="$(dc logs server 2>&1 | grep -oE 'setup code [0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4}' | tail -n1 | awk '{print $3}')"
+[[ -n "${setup_code}" ]] || { echo "no setup code in the server log"; dc logs server | tail -n 20; exit 1; }
+echo "setup code found in the server log"
+code="$(curl -s -o /dev/null -w '%{http_code}' "${base}/api/v1/hosts")"
+echo "host list without a session: HTTP ${code}"
+[[ "${code}" == "401" ]] || { echo "expected 401"; exit 1; }
+
+echo "==> UI on a fresh install (setup, sign-in, empty state)"
 ui empty
+if [[ "${E2E_SKIP_UI:-0}" == "1" ]]; then
+  curl -fsS -H 'X-Hostlight-Client: e2e' -H 'Content-Type: application/json' \
+    -d "{\"setup_code\":\"${setup_code}\",\"user_name\":\"${admin_user}\",\"password\":\"${admin_password}\"}" \
+    "${base}/api/v1/auth/setup" >/dev/null
+fi
+curl -fsS -c "${jar}" -H 'X-Hostlight-Client: e2e' -H 'Content-Type: application/json' \
+  -d "{\"user_name\":\"${admin_user}\",\"password\":\"${admin_password}\"}" "${base}/api/v1/auth/login" >/dev/null
+echo "signed in as ${admin_user}"
 
 echo "==> Building the agent"
 (cd "${root}/src/agent" && CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=e2e" -o "${work}/hostlight-agent" ./cmd/hostlight-agent)
@@ -103,9 +129,9 @@ unstable="$(ch "SELECT count() FROM metric_series WHERE hasAny(mapKeys(labels), 
 echo "Series with unstable identity labels: ${unstable}"
 
 echo "==> Query API"
-curl -fsS "${base}/api/v1/hosts" | python3 -c "import json,sys; d=json.load(sys.stdin); h=[x for x in d['hosts'] if x['host_name']=='${host}'][0]; print('status', h['status'], 'cpu', h['summary']['cpu_utilization'], 'mem', h['summary']['memory_utilization']); assert h['status']=='online' and h['summary']['cpu_utilization'] is not None"
+api "${base}/api/v1/hosts" | python3 -c "import json,sys; d=json.load(sys.stdin); h=[x for x in d['hosts'] if x['host_name']=='${host}'][0]; print('status', h['status'], 'cpu', h['summary']['cpu_utilization'], 'mem', h['summary']['memory_utilization']); assert h['status']=='online' and h['summary']['cpu_utilization'] is not None"
 for r in 15m 1h 6h 24h 7d; do
-  curl -fsS "${base}/api/v1/hosts/${agent_id}/timeseries?metric=system.network.io&group_by=network.io.direction&range=${r}" \
+  api "${base}/api/v1/hosts/${agent_id}/timeseries?metric=system.network.io&group_by=network.io.direction&range=${r}" \
     | python3 -c "import json,sys; d=json.load(sys.stdin); n=sum(v is not None for s in d['series'] for v in s['values']); print('${r}: step', d['step_seconds'], 's, points with data', n); assert n>0"
 done
 
@@ -114,25 +140,26 @@ ui live
 
 echo "==> Failure: ClickHouse stopped"
 dc stop clickhouse >/dev/null
-code="$(curl -s -o /dev/null -w '%{http_code}' "${base}/api/v1/hosts/${agent_id}/timeseries?metric=system.cpu.utilization&range=1h")"
+code="$(curl -s -b "${jar}" -o /dev/null -w '%{http_code}' "${base}/api/v1/hosts/${agent_id}/timeseries?metric=system.cpu.utilization&range=1h")"
 echo "timeseries while ClickHouse is down: HTTP ${code}"
 [[ "${code}" == "503" ]] || { echo "expected 503"; exit 1; }
-curl -fsS "${base}/api/v1/hosts" | python3 -c "import json,sys; d=json.load(sys.stdin); print('hosts while ClickHouse is down: metrics_available', d['metrics_available'], len(d['hosts']), 'hosts'); assert not d['metrics_available'] and d['hosts']"
+api "${base}/api/v1/hosts" | python3 -c "import json,sys; d=json.load(sys.stdin); print('hosts while ClickHouse is down: metrics_available', d['metrics_available'], len(d['hosts']), 'hosts'); assert not d['metrics_available'] and d['hosts']"
 ui clickhouse-down
 dc start clickhouse >/dev/null
 wait_ready
 sleep 15
-curl -fsS "${base}/api/v1/hosts/${agent_id}/timeseries?metric=system.cpu.utilization&range=15m" >/dev/null && echo "recovered: chart queries answer 200 again"
+api "${base}/api/v1/hosts/${agent_id}/timeseries?metric=system.cpu.utilization&range=15m" >/dev/null && echo "recovered: chart queries answer 200 again"
 
 echo "==> Failure: PostgreSQL stopped"
 dc stop postgres >/dev/null
-out="$(curl -s -o /dev/null -w '%{http_code} %{time_total}' --max-time 90 "${base}/api/v1/hosts" || true)"
+# With a valid session cookie the answer must be 503 (retry later), not 401 (sign in again).
+out="$(curl -s -b "${jar}" -o /dev/null -w '%{http_code} %{time_total}' --max-time 90 "${base}/api/v1/hosts" || true)"
 code="${out%% *}"; secs="${out##* }"
 echo "host list while PostgreSQL is down: HTTP ${code} after ${secs}s"
 [[ "${code}" == "503" ]] || { echo "expected 503"; exit 1; }
 dc start postgres >/dev/null
 wait_ready
-curl -fsS "${base}/api/v1/hosts" >/dev/null && echo "recovered: host list answers 200 again"
+api "${base}/api/v1/hosts" >/dev/null && echo "recovered: host list answers 200 again (same session)"
 
 echo "==> Resource usage"
 docker stats --no-stream --format 'table {{.Name}}\t{{.CPUPerc}}\t{{.MemUsage}}'

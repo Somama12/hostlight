@@ -2,8 +2,7 @@
 
 > **Status: pre-alpha.** Linux host monitoring works end to end: the agent
 > reports over OpenTelemetry, the server stores metrics in ClickHouse, and the
-> web dashboard shows them. There is **no login yet** (see
-> [Security note](#security-note)). See
+> web dashboard shows them behind a sign-in with admin and viewer roles. See
 > [`context/progress-track.md`](context/progress-track.md).
 
 Self-hosted, open-source observability for small teams: metrics, logs and alerts
@@ -25,9 +24,12 @@ in minutes, built on OpenTelemetry.
   CPU by mode, load average, memory and swap, disk throughput and operations,
   file system usage, network traffic and packets, uptime
 * Time ranges from 15 minutes to 7 days, automatic refresh, shareable URLs
-* Query API (`/api/v1/hosts...`) used by the dashboard
+* User accounts: first-run administrator setup, sign-in and sign-out, admin
+  and viewer roles, user management, password change, account lockout
+* Query API (`/api/v1/hosts...`) used by the dashboard, available only to
+  signed-in users
 
-Next: user accounts and login, then log management and alerting. See the
+Next: log management and alerting. See the
 roadmap in [`context/progress-track.md`](context/progress-track.md).
 
 ## Install
@@ -45,10 +47,39 @@ docker compose -f deploy/compose/compose.yaml up -d --build --wait
 ```
 
 The first build takes a few minutes (it compiles the server and the web UI).
-Open **<http://127.0.0.1:8080>**: you see the empty Hosts page with these same
-instructions.
 
-### 2. Create an enrollment token
+### 2. Create the administrator account
+
+On first start the server prints a one-time setup code to its log:
+
+```bash
+docker compose -f deploy/compose/compose.yaml logs server | grep "setup code"
+```
+
+Open **<http://127.0.0.1:8080>**, enter the code (format `XXXX-XXXX-XXXX`),
+and choose a user name and a password of at least 12 characters. You are signed
+in and see the empty Hosts page with these same instructions. The code changes
+each time the server restarts and stops working once an administrator exists.
+
+Add more people under **Users** (admins only) as **Admin** (can manage users)
+or **Viewer** (read-only). From the command line (the password is read from
+standard input, so it stays out of your shell history):
+
+```bash
+printf '%s\n' "$PASSWORD" | docker compose -f deploy/compose/compose.yaml exec -T server \
+  /app/hostlight-server users create alice --role viewer
+docker compose -f deploy/compose/compose.yaml exec server /app/hostlight-server users list
+```
+
+Forgot a password, or locked out after 5 wrong attempts? Reset it (this also
+ends that user's sessions):
+
+```bash
+printf '%s\n' "$NEW_PASSWORD" | docker compose -f deploy/compose/compose.yaml exec -T server \
+  /app/hostlight-server users reset-password alice
+```
+
+### 3. Create an enrollment token
 
 ```bash
 docker compose -f deploy/compose/compose.yaml exec server \
@@ -57,7 +88,7 @@ docker compose -f deploy/compose/compose.yaml exec server \
 
 The last line printed is the token (`hlet_...`). It is shown once.
 
-### 3. Run the agent on a host
+### 4. Run the agent on a host
 
 Build it (any machine with Go; the binary is static):
 
@@ -77,7 +108,7 @@ For a permanent install as a systemd service, and for agents on other machines
 (they need HTTPS in front of the server), follow
 [`docs/deployment/`](docs/deployment/README.md).
 
-### 4. Use the dashboard
+### 5. Use the dashboard
 
 * **Hosts** lists every enrolled host with its status (Online: metrics in the
   last 2 minutes; Stale; Offline; Pending: enrolled but nothing received yet),
@@ -93,12 +124,16 @@ For a permanent install as a systemd service, and for agents on other machines
 
 ## Security note
 
-The dashboard and query API have **no authentication yet** (user accounts are
-the next milestone). The Compose file binds every port to `127.0.0.1`, so only
-the server machine can reach them. To accept agents from other machines, put a
-TLS reverse proxy in front of the server and expose only `/v1/metrics` and
-`/api/v1/agents/` publicly, or protect the rest with your proxy's
-authentication. Do not publish port 8080 to the internet as is.
+The dashboard and query API need a signed-in user; agents authenticate with
+their own keys. Sessions are server-side and end on sign-out, after 12 hours
+idle or 7 days at most; passwords are hashed with PBKDF2 (ASP.NET Core
+Identity). The Compose file binds every port to `127.0.0.1`, so only the server
+machine can reach it. To reach it from elsewhere, put a TLS reverse proxy in
+front of the server and set `HOSTLIGHT_SECURE_COOKIE=true` in
+`deploy/compose/.env` so the session cookie is only sent over HTTPS. Finish the first-run setup before you
+expose the server: until an administrator exists, anyone who has the setup code
+from the log can create one. Design: ADR-016 in
+[`context/system-design.md`](context/system-design.md).
 
 ## Verify an installation
 

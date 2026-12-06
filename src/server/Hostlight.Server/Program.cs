@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Threading.RateLimiting;
 using Hostlight.ControlPlane;
+using Hostlight.ControlPlane.Identity;
 using Hostlight.Domain;
 using Hostlight.Ingestion;
 using Hostlight.Query;
@@ -30,6 +31,7 @@ builder.Services.AddHostlightClickHouse(config);
 builder.Services.AddScoped<AgentService>();
 builder.Services.AddSingleton<AgentAuthenticator>();
 builder.Services.AddScoped<IHostInventory, HostInventory>();
+builder.Services.AddHostlightIdentity(config);
 builder.Services.AddHostlightQuery();
 builder.Services.AddHostlightIngestion(config);
 builder.Services.AddHealthChecks()
@@ -42,6 +44,10 @@ builder.Services.AddRateLimiter(o =>
     o.AddPolicy(AgentEndpoints.EnrollRateLimitPolicy, http => RateLimitPartition.GetFixedWindowLimiter(
         http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+    // Sign-in and setup: bound password guessing per client address (account lockout bounds it per user).
+    o.AddPolicy(IdentityEndpoints.AuthRateLimitPolicy, http => RateLimitPartition.GetFixedWindowLimiter(
+        http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = config.GetValue("Auth:RateLimitPerMinute", 20), Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
 });
 
 if (Cli.IsCommand(args))
@@ -61,11 +67,14 @@ if (config.GetValue("Startup:MigrateOnStart", true))
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 app.UseRateLimiter();
+app.UseAuthorization();
 
 app.MapHealthChecks("/healthz", new() { Predicate = _ => false });
 app.MapHealthChecks("/readyz", new() { Predicate = c => c.Tags.Contains("ready") });
 app.MapAgentEndpoints();
-app.MapQueryEndpoints();
+app.MapIdentityEndpoints();
+// The read API needs a signed-in user; agent and OTLP endpoints keep their agent-key auth (ADR-016).
+app.MapGroup("").RequireAuthorization(AuthPolicies.Viewer).MapQueryEndpoints();
 app.MapOtlpHttp();
 app.MapGrpcService<OtlpGrpcService>();
 app.UseWebUi();

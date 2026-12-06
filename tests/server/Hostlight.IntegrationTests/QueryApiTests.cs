@@ -78,7 +78,7 @@ public sealed class QueryApiTests(Databases db) : IAsyncLifetime
     {
         var (a, keyA) = await _app.EnrollAsync("machine-query-a001", "query-a");
         var (_, keyB) = await _app.EnrollAsync("machine-query-b001", "query-b");
-        using var client = _app.CreateClient();
+        using var client = await _app.CreateSignedInClientAsync();
         // Host A: samples every 30 s; 3000 B received per 30 s = 100 B/s. One cycle skipped at T0+90.
         long[] offsets = [0, 30, 60, 120];
         foreach (var o in offsets)
@@ -120,7 +120,7 @@ public sealed class QueryApiTests(Databases db) : IAsyncLifetime
     {
         var (victim, _) = await _app.EnrollAsync("machine-query-victim", "victim");
         var (attacker, attackerKey) = await _app.EnrollAsync("machine-query-attack", "attacker");
-        using var client = _app.CreateClient();
+        using var client = await _app.CreateSignedInClientAsync();
         await SendAsync(client, attackerKey, Cycle("victim", T0.AddSeconds(5), 0.5, 1, 1, spoofAgentId: victim.ToString()));
 
         var range = $"from={Iso(T0)}&to={Iso(T0.AddMinutes(1))}";
@@ -135,7 +135,7 @@ public sealed class QueryApiTests(Databases db) : IAsyncLifetime
     {
         var (live, key) = await _app.EnrollAsync("machine-query-live", "query-live");
         var (quiet, _) = await _app.EnrollAsync("machine-query-quiet", "query-quiet");
-        using var client = _app.CreateClient();
+        using var client = await _app.CreateSignedInClientAsync();
         var at = DateTimeOffset.UtcNow.AddSeconds(-10);
         await SendAsync(client, key, Cycle("query-live", at, idle: 0.6, rxBytes: 1, memUsed: 2e9));
 
@@ -182,7 +182,7 @@ public sealed class QueryApiTests(Databases db) : IAsyncLifetime
     public async Task Host_without_data_returns_an_empty_series_list_not_zeros()
     {
         var (id, _) = await _app.EnrollAsync("machine-query-empty", "query-empty");
-        using var client = _app.CreateClient();
+        using var client = await _app.CreateSignedInClientAsync();
         var body = await GetJsonAsync(client, $"/api/v1/hosts/{id}/timeseries?metric=system.cpu.utilization&range=1h");
         Assert.Empty(body.GetProperty("series").EnumerateArray());
         Assert.Equal(121, body.GetProperty("timestamps").GetArrayLength());
@@ -204,7 +204,7 @@ public sealed class QueryApiTests(Databases db) : IAsyncLifetime
     public async Task Invalid_requests_get_problem_details(string url, HttpStatusCode status, string expected)
     {
         var (id, _) = await _app.EnrollAsync("machine-query-invalid");
-        using var client = _app.CreateClient();
+        using var client = await _app.CreateSignedInClientAsync();
         using var resp = await client.GetAsync(url.Replace("{id}", id.ToString(), StringComparison.Ordinal), Ct);
         Assert.Equal(status, resp.StatusCode);
         Assert.Equal("application/problem+json", resp.Content.Headers.ContentType?.MediaType);
@@ -216,7 +216,7 @@ public sealed class QueryApiTests(Databases db) : IAsyncLifetime
     {
         var (id, _) = await _app.EnrollAsync("machine-query-chdown", "query-chdown");
         await using var down = new HostlightApp(db, "hostlight_query", new Uri("http://127.0.0.1:1"), migrate: false);
-        using var client = down.CreateClient();
+        using var client = await down.CreateSignedInClientAsync();
 
         var list = await GetJsonAsync(client, "/api/v1/hosts?limit=200");
         Assert.False(list.GetProperty("metrics_available").GetBoolean());
@@ -231,11 +231,13 @@ public sealed class QueryApiTests(Databases db) : IAsyncLifetime
     }
 
     [Fact]
-    public async Task PostgreSQL_down_gives_503()
+    public async Task PostgreSQL_down_gives_503_not_a_sign_out()
     {
         await using var down = new HostlightApp(db, "hostlight_query", migrate: false,
             postgresOverride: "Host=127.0.0.1;Port=1;Database=x;Username=x;Password=x;Timeout=2");
         using var client = down.CreateClient();
+        // The session cannot be checked, so the answer must be 503 (retry), never 401 (sign in again).
+        client.DefaultRequestHeaders.Add("Cookie", "hostlight_session=hlst_" + new string('a', 43));
         using var resp = await client.GetAsync("/api/v1/hosts", Ct);
         Assert.Equal(HttpStatusCode.ServiceUnavailable, resp.StatusCode);
         Assert.Contains("PostgreSQL", await resp.Content.ReadAsStringAsync(Ct), StringComparison.Ordinal);

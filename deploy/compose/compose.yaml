@@ -6,6 +6,7 @@
 # Usage (from the repository root):
 #   ./scripts/dev-env.sh                                   # deploy/compose/.env with random passwords
 #   docker compose -f deploy/compose/compose.yaml up -d --build --wait
+#   docker compose -f deploy/compose/compose.yaml logs server | grep "setup code"   # first-run admin setup
 #   docker compose -f deploy/compose/compose.yaml exec server /app/hostlight-server enrollment-token create
 #
 # Ports bind to 127.0.0.1 unless HOSTLIGHT_BIND is set (e.g. 0.0.0.0). Agents
@@ -26,6 +27,9 @@ services:
       ClickHouse__Database: hostlight
       ClickHouse__User: hostlight
       ClickHouse__Password: ${CLICKHOUSE_PASSWORD:?run scripts/dev-env.sh to create deploy/compose/.env}
+      # Set HOSTLIGHT_SECURE_COOKIE=true in .env when a TLS reverse proxy fronts the
+      # server, so browsers send the session cookie over HTTPS only (ADR-016).
+      Auth__SecureCookie: ${HOSTLIGHT_SECURE_COOKIE:-false}
     ports:
       - "${HOSTLIGHT_BIND:-127.0.0.1}:8080:8080"   # API and OTLP/HTTP
       - "${HOSTLIGHT_BIND:-127.0.0.1}:4318:4318"   # OTLP/HTTP

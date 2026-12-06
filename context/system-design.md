@@ -5,10 +5,13 @@
 > decision may only change through a new ADR that supersedes it, with the
 > maintainer's approval. ADR-013 to ADR-015 (implementation-level choices made
 > during M1) were reviewed against the code and accepted on 2026-12-04.
+> ADR-016 (user accounts and sessions, M2.1) is **proposed**, awaiting the
+> maintainer's review.
 >
 > Implemented so far: the Linux agent, agent enrollment, OTLP metrics ingestion
 > and ClickHouse storage (M1); the Query module, host and time-series API and the
-> web dashboard (M2). Sections marked *(planned)* are not built yet.
+> web dashboard (M2); local user accounts, sessions and roles (M2.1). Sections
+> marked *(planned)* are not built yet.
 
 Last updated: 2026-12-05 · Stage: M2 (dashboard and query API, in review)
 
@@ -70,7 +73,7 @@ the option of splitting ingestion into its own service later (see ADR-001).
 |---|---|
 | **Ingestion** | OTLP receivers (gRPC on 4317, HTTP/protobuf and HTTP/JSON on 4318). Authenticates agent/ingest keys, validates and normalizes payloads, enforces size and cardinality limits, writes to ClickHouse. |
 | **Query** | REST API for host inventory views and time series [built, M2]; log search and trace queries later. Translates a constrained query model into parameterized ClickHouse SQL. Never accepts raw SQL from clients. Reads the inventory only through `IHostInventory` (implemented by the control plane). |
-| **Control plane** | Users, sessions, API keys, agent enrollment and inventory, environments, dashboards, notification channels. Persists in PostgreSQL. |
+| **Control plane** | Users, sessions and roles [built, M2.1, `Hostlight.ControlPlane/Identity`], API keys, agent enrollment and inventory, environments, dashboards, notification channels. Persists in PostgreSQL. |
 | **Alerting** | Rule evaluation loop, alert state machine, deduplication, notification dispatch with retries. |
 | **Web host** | Serves the compiled React SPA as static files [built, M2], plus health and readiness endpoints. |
 | **Self-telemetry** | Emits the server's own metrics, traces and logs through the OTel .NET SDK. |
@@ -279,7 +282,7 @@ logic as metrics.
 |---|---|---|---|
 | Telemetry ingest | OTLP gRPC :4317, OTLP HTTP `/v1/metrics` on :4318 and :8080 | Agent key [built]; ingest keys for SDKs (planned, M2) | Standard OTLP so any SDK/Collector works. Protobuf or JSON, gzip or identity. Retryable failures: HTTP 503 + `Retry-After`, gRPC `UNAVAILABLE` |
 | Agent control | REST `POST /api/v1/agents/enroll`, `POST /api/v1/agents/heartbeat` | Enrollment token, then agent key | JSON in snake_case. Enroll is rate limited to 30 requests/min per client IP. Errors are RFC 9457 problem details |
-| UI and automation | REST `/api/v1/...` JSON. Built (M2): `GET /api/v1/hosts`, `/hosts/{id}`, `/hosts/{id}/metrics`, `/hosts/{id}/timeseries` (see `docs/api/`) | None yet; session cookie (UI) or API key (automation) planned for the next milestone | Versioned; OpenAPI document generated from code (planned) |
+| UI and automation | REST `/api/v1/...` JSON. Built (M2): `GET /api/v1/hosts`, `/hosts/{id}`, `/hosts/{id}/metrics`, `/hosts/{id}/timeseries`; (M2.1): `/api/v1/auth/*`, `/api/v1/users` (see `docs/api/`) | Session cookie with roles (M2.1, ADR-016); API keys for automation planned | Versioned; OpenAPI document generated from code (planned) |
 | Health | `/healthz` (liveness), `/readyz` (readiness: PG + CH reachable, migrations applied) | None, no sensitive data | |
 | Self-metrics | `/metrics` Prometheus format | Disabled by default or bound to an internal port | |
 
@@ -367,9 +370,13 @@ Managed with EF Core migrations (snake_case names), applied at server start.
 Built in M1: `enrollment_tokens` (token hash, display prefix, expiry, max uses,
 uses, revoked_at) and `agents` (machine id unique per tenant, key hash unique,
 host and OS details, last heartbeat, last status as `jsonb`, revoked_at).
-Planned core entities:
+Built in M2.1 (ADR-016): `users` (user name unique per tenant, lower-case;
+PBKDF2 password hash; role; failed sign-in count and lockout; last sign-in) and
+`user_sessions` (SHA-256 of the cookie token, unique; user, created, last seen,
+absolute expiry, revoked_at, user agent and address; cascade-deleted with the
+user). Planned core entities:
 
-`tenants`, `users`, `sessions`, `api_keys` (hash only, prefix shown in UI),
+`tenants`, `api_keys` (hash only, prefix shown in UI),
 `environments`, `agents` (id, host identity, version, last_heartbeat, key hash,
 environment), `enrollment_tokens` (hash, expiry, max uses), `dashboards`
 (JSON layout with schema version), `notification_channels` (config, secrets
@@ -418,14 +425,24 @@ encrypted at rest), `alert_rules`, `alert_states`, `alert_events`, `audit_log`.
 
 ## 9. Authentication, authorization, multi-tenancy
 
-* **UI**: local accounts (ASP.NET Core Identity password hashing), HTTP-only,
-  `Secure`, `SameSite=Strict` session cookies, antiforgery tokens on mutating
-  requests, login rate limiting and lockout. First admin is created by a one-time
-  setup flow or an environment variable bootstrap, never a default password.
+* **UI** (built in M2.1, ADR-016): local accounts with ASP.NET Core Identity
+  password hashing (PBKDF2-HMAC-SHA512, 100,000 iterations); opaque random
+  session tokens in an HTTP-only, `SameSite=Strict` cookie (`Secure` when served
+  over HTTPS or when `Auth:SecureCookie` is set), stored server-side as SHA-256
+  hashes and checked on every API request; 12-hour idle and 7-day absolute
+  lifetime; sign-out revokes the session in the database. Mutating requests
+  must carry the `X-Hostlight-Client` header (CSRF, instead of antiforgery
+  tokens, see ADR-016). Sign-in is rate limited per client address (20 per
+  minute) and accounts lock for 15 minutes after 5 consecutive failures. The
+  first admin is created by a one-time setup flow guarded by a code printed in
+  the server log; there is never a default password. Operators can create users
+  and reset passwords from the CLI.
 * **Machines**: agent keys and ingest keys are random 256-bit secrets, stored as
   SHA-256 hashes, sent as Bearer tokens, revocable, scoped (ingest-only vs API).
-* **Authorization**: roles `admin`, `editor`, `viewer` in the MVP, enforced by
-  ASP.NET Core policies at the endpoint level. OIDC SSO and finer RBAC in M7,
+* **Authorization**: roles `admin` and `viewer` (built in M2.1), enforced by
+  ASP.NET Core policies at the endpoint level: the host and time-series API
+  needs either role, user management needs `admin`. `editor` arrives with the
+  first editable objects (dashboards, alert rules). OIDC SSO and finer RBAC in M7,
   in the open-source core.
 * **Multi-tenancy**: one tenant per installation in the MVP. Every table carries
   `tenant_id` from day one and every query filters on it through a single
@@ -516,10 +533,12 @@ read-only root filesystem and `no-new-privileges`).
   SSRF via webhooks (block private ranges by default, configurable allowlist),
   secret leakage (no secrets in logs; notification channel secrets encrypted with
   ASP.NET Core Data Protection keys stored in a mounted volume).
-* As built in M2: the dashboard and query API have **no authentication**.
-  Ports bind to 127.0.0.1 by default and the README tells operators to expose
-  only `/v1/metrics` and `/api/v1/agents/` through a TLS proxy until user
-  accounts exist (next milestone). Query endpoints accept no SQL; names in
+* As built in M2.1: the dashboard's API needs a signed-in user (ADR-016); agent
+  and OTLP endpoints keep agent-key auth. Ports bind to 127.0.0.1 by default;
+  operators should finish first-run setup before exposing the server, because
+  until an administrator exists the setup code in the log is the only guard.
+  Not yet built: per-user query rate limits, audit log of sign-ins and user
+  changes, CSP header. Query endpoints accept no SQL; names in
   query parameters are restricted to `[A-Za-z0-9_.-:/]`, and all values are
   ClickHouse server-side parameters.
 * Supply chain: Dependabot, `dotnet list package --vulnerable`, `govulncheck`,
@@ -550,7 +569,7 @@ ClickHouse replication/sharding.
 | Failure | Behavior |
 |---|---|
 | ClickHouse down | Ingest returns 503 + `Retry-After` (5 to 15 s); agents buffer; `/readyz` returns 503. Query API (M2): host list and detail answer from the inventory with `metrics_available: false` and a warning, which the UI shows as a banner; chart queries answer 503 + `Retry-After: 10` and each panel shows the error with a retry button; both recover without a restart (e2e and integration tests). Verified 2026-12-05: ClickHouse stopped for ~50 s while an agent reported every 10 s; after restart every interval was present, no duplicates, the agent's `export.failures` counter showed 6 retried attempts. Also an integration test. |
-| PostgreSQL down | Ingest continues for cached keys up to cache TTL, then 503; host endpoints answer 503 (about 4 s in the e2e run) and the UI shows the error with a retry; UI login fails cleanly (planned); alerting pauses and records the gap. |
+| PostgreSQL down | Ingest continues for cached keys up to cache TTL, then 503; host endpoints answer 503 (about 4 s in the e2e run) and the UI shows the error with a retry; session checks answer 503 with `Retry-After`, never 401, so an outage does not sign people out, and the UI shows "Could not check your session" with a retry (integration, web and e2e tests); alerting pauses and records the gap. |
 | Server restart | No telemetry lost (ack-after-write); alert state resumes from PostgreSQL; outbox resumes dispatch. |
 | Network partition agent to server | Agent buffers up to its bound, then drops oldest and reports the count. |
 | Notification target down | Retries with backoff; dead letter visible in UI. |
@@ -786,3 +805,53 @@ ClickHouse replication/sharding.
   starts new series (`host.name` is part of the label set), but queries
   aggregate by agent id and grouping labels, not by series, so charts stay
   continuous across a rename as well.
+
+### ADR-016: Local accounts with server-side sessions in PostgreSQL
+
+* **Status:** Proposed (2026-12-06, M2.1). Refines section 9.
+* **Context:** The dashboard and query API had no authentication (M2). Section 9
+  asks for local accounts, secure cookies, CSRF protection, lockout and a
+  first-admin setup without default passwords, within the modular monolith and
+  the 2 vCPU / 4 GB budget, with no external identity provider yet.
+* **Decision:**
+  * Users and sessions live in the control plane
+    (`Hostlight.ControlPlane/Identity`, tables `users` and `user_sessions`).
+    Only the password hasher of ASP.NET Core Identity is used (Identity V3
+    format, PBKDF2); the full Identity stores and UI are not, because they bring
+    many tables and pages we do not need.
+  * Sessions are **server-side**: the cookie holds a random 256-bit token
+    (`hlst_...`), the database holds its SHA-256. A custom authentication
+    handler checks it on every request to a protected endpoint and touches
+    `last_seen_at` at most once a minute. Sign-out, password changes and user
+    deletion take effect at once. ASP.NET Core cookie authentication (encrypted
+    self-contained tickets) was rejected: it needs Data Protection keys
+    persisted in a volume and cannot revoke a stolen cookie before it expires.
+  * No default authentication scheme: only endpoints whose policy names the
+    session scheme read the cookie, so static files, OTLP and agent traffic
+    never cause a session lookup.
+  * Challenges answer RFC 9457 problem details: 401 without a valid session, 403
+    for a missing role, and 503 when PostgreSQL cannot be reached (never 401, so
+    an outage does not look like a sign-out). No redirects; the SPA decides.
+  * CSRF: `SameSite=Strict` cookie plus a required `X-Hostlight-Client` header on
+    every state-changing request. A cross-site page cannot send a custom header
+    without a CORS preflight, which the server never grants. This replaces the
+    antiforgery tokens of section 9, which also need persisted Data Protection
+    keys.
+  * First run: while no user exists the server logs a 60-bit setup code
+    (`XXXX-XXXX-XXXX`, regenerated per start, configurable as `Auth:SetupCode`
+    for automation). Setup creates the first admin inside a transaction with a
+    PostgreSQL advisory lock, so concurrent attempts create exactly one admin.
+  * Roles `admin` and `viewer`; policies on route groups in `Program.cs`, so the
+    Query module stays unaware of authentication.
+* **Consequences:** One indexed PostgreSQL lookup per API request (dashboard
+  polling is a few requests per refresh). Sessions survive server restarts. The
+  setup window between start and first admin is guarded only by log access.
+  API keys for automation and OIDC (M7) can be added as further authentication
+  schemes on the same policies.
+* **Verification:** 10 integration tests against real PostgreSQL (setup flow and
+  race, sign-in, sign-out revocation by cookie replay, roles, lockout and CLI
+  reset, rate limit, user management, password change, idle expiry, CLI), 503
+  instead of 401 with PostgreSQL down, unit tests for policies and codes, and
+  Playwright tests on the real stack (setup with the code from the log, sign-in,
+  sign-out, admin adds a viewer who cannot manage users, deletion ends the
+  viewer's session, password change).

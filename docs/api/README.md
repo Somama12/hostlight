@@ -5,10 +5,33 @@ details (with a `trace_id` correlation id). Design: sections 4.3 and 5 of
 [`context/system-design.md`](../../context/system-design.md). A generated
 OpenAPI document is still to come.
 
-> The query endpoints have no authentication yet. Keep them on a private
-> network (see the security note in the README).
+## Authentication (ADR-016)
 
-## Hosts and metrics (dashboard)
+The `/api/v1/hosts...` and `/api/v1/users...` endpoints need a session cookie
+(`hostlight_session`, HTTP-only, `SameSite=Strict`), obtained from
+`POST /api/v1/auth/login` or the first-run setup. Without a valid session they
+answer **401**; with a role that is not allowed, **403**; when PostgreSQL cannot
+be reached to check the session, **503** with `Retry-After` (never 401, so a
+database outage does not look like a sign-out). Every state-changing request
+(POST, DELETE) on these endpoints must send the header `X-Hostlight-Client`
+with any value; requests without it get 403 (CSRF protection).
+
+| Endpoint | Who | Purpose |
+|---|---|---|
+| `GET /api/v1/auth/session` | anyone | `{ "setup_required": bool, "user": { id, user_name, display_name, role } \| null }` |
+| `POST /api/v1/auth/setup` | anyone, only while no user exists | `{ setup_code, user_name, display_name?, password }` creates the first admin and signs in. 401 wrong code, 409 already done, 400 invalid input. |
+| `POST /api/v1/auth/login` | anyone | `{ user_name, password }` sets the session cookie. 401 wrong credentials or account locked (5 failures lock for 15 minutes). Rate limit: 20 per minute per client address (429). |
+| `POST /api/v1/auth/logout` | anyone | Revokes the session server-side and clears the cookie. 204. |
+| `POST /api/v1/auth/password` | signed in | `{ current_password, new_password }`; ends the user's other sessions. 204. |
+| `GET /api/v1/users` | admin | All users (never password hashes). |
+| `POST /api/v1/users` | admin | `{ user_name, display_name?, password, role: "admin" \| "viewer" }`. 201, 409 if the name exists. |
+| `DELETE /api/v1/users/{id}` | admin | Deletes the user and ends their sessions. 409 for yourself or the last admin. |
+
+User names are case-insensitive (stored lower-case), 2 to 64 characters of
+letters, digits and `. _ @ + -`. Passwords: 12 to 128 characters, not the user
+name, no composition rules.
+
+## Hosts and metrics (dashboard, role viewer or admin)
 
 | Endpoint | Purpose |
 |---|---|

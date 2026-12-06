@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { expect, signIn, test } from './auth';
 
 // Runs while the real agent reports into the stack (E2E_PHASE=live).
 test.skip(process.env.E2E_PHASE !== 'live', 'only while the agent is reporting');
@@ -103,6 +104,7 @@ test('an unknown host shows a not found page', async ({ page }) => {
 test('the layout works on a phone', async ({ browser }) => {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
   const page = await ctx.newPage();
+  await signIn(page);
   await openHost(page);
   await expect(page.getByTestId('panel-cpu-usage').locator('canvas').first()).toBeVisible();
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);

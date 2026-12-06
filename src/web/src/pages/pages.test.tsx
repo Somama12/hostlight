@@ -62,7 +62,10 @@ const list = (hosts: Host[], extra: Partial<HostListResponse> = {}): HostListRes
   ...extra,
 });
 
+const signedIn = () => jsonResponse({ setup_required: false, user: { id: 'u1', user_name: 'ada', display_name: 'Ada', role: 'admin' } });
+
 function mockApi(routes: Record<string, () => Response>) {
+  routes = { '/api/v1/auth/session': signedIn, ...routes };
   return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
     const url = String(input);
     const key = Object.keys(routes).find((k) => url.startsWith(k));

@@ -41,3 +41,37 @@ public sealed class Agent
     public DateTimeOffset? LastHeartbeatAt { get; set; }
     public DateTimeOffset? RevokedAt { get; set; }
 }
+
+/// <summary>A local user account. Passwords are stored as ASP.NET Core Identity hashes (PBKDF2).</summary>
+public sealed class User
+{
+    public Guid Id { get; set; }
+    public required string TenantId { get; set; }
+    /// <summary>Lower-case login name, unique per tenant.</summary>
+    public required string UserName { get; set; }
+    public required string DisplayName { get; set; }
+    public required string PasswordHash { get; set; }
+    public required string Role { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset PasswordChangedAt { get; set; }
+    public DateTimeOffset? LastLoginAt { get; set; }
+    /// <summary>Consecutive failed sign-ins since the last success or lockout.</summary>
+    public int FailedLoginCount { get; set; }
+    public DateTimeOffset? LockoutUntil { get; set; }
+}
+
+/// <summary>A browser session. Only the SHA-256 of the cookie value is stored.</summary>
+public sealed class UserSession
+{
+    public Guid Id { get; set; }
+    public required string TenantId { get; set; }
+    public Guid UserId { get; set; }
+    public required byte[] TokenHash { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset LastSeenAt { get; set; }
+    /// <summary>Absolute expiry; the idle timeout is checked against <see cref="LastSeenAt"/>.</summary>
+    public DateTimeOffset ExpiresAt { get; set; }
+    public DateTimeOffset? RevokedAt { get; set; }
+    public string? UserAgent { get; set; }
+    public string? IpAddress { get; set; }
+}

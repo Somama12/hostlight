@@ -1,11 +1,16 @@
-import { useIsFetching, useQueryClient } from '@tanstack/react-query';
-import { Link, Outlet, useMatchRoute, useNavigate, useSearch } from '@tanstack/react-router';
-import { Activity, ChevronRight, Clock, RefreshCw, Server } from 'lucide-react';
+import { useIsFetching, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link, Outlet, useMatchRoute, useNavigate, useRouter, useSearch, type ErrorComponentProps } from '@tanstack/react-router';
+import { Activity, ChevronRight, Clock, LogOut, RefreshCw, Server, UserRound, Users } from 'lucide-react';
+import { useState } from 'react';
 import { DEFAULT_RANGE, DEFAULT_REFRESH, REFRESH_INTERVALS, TIME_RANGES, isRefreshInterval, type TimeRange } from '../lib/time';
+import { forgetSession, isAdmin, sessionQuery } from '../lib/session';
 import type { DashboardSearch } from '../router';
+import { api } from '../api/client';
 import { useHost } from '../api/hooks';
+import { ErrorCallout } from './States';
 
 export function Shell() {
+  const user = useQuery(sessionQuery).data?.user;
   return (
     <div className="shell">
       <aside className="sidebar" aria-label="Main navigation">
@@ -19,6 +24,15 @@ export function Shell() {
             <Server size={20} aria-hidden />
             <span>Hosts</span>
           </Link>
+          {isAdmin(user) && (
+            <>
+              <div className="nav-group-title nav-group-gap">Administration</div>
+              <Link to="/users" className="nav-item" activeProps={{ className: 'nav-item active' }} title="Users">
+                <Users size={20} aria-hidden />
+                <span>Users</span>
+              </Link>
+            </>
+          )}
         </nav>
         <div className="sidebar-footer">Self-hosted · Apache-2.0</div>
       </aside>
@@ -33,6 +47,7 @@ export function Shell() {
 function TopBar() {
   const matchRoute = useMatchRoute();
   const hostMatch = matchRoute({ to: '/hosts/$hostId' });
+  const page = matchRoute({ to: '/users' }) ? 'Users' : matchRoute({ to: '/account' }) ? 'Account' : null;
   const search = useSearch({ strict: false }) as DashboardSearch;
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -55,10 +70,12 @@ function TopBar() {
             <HostCrumb id={(hostMatch as { hostId: string }).hostId} />
           </>
         ) : (
-          <span className="current">Hosts</span>
+          <span className="current">{page ?? 'Hosts'}</span>
         )}
       </nav>
       <div className="topbar-controls">
+        {!page && (
+          <>
         {hostMatch && (
           <div className="segmented" role="group" aria-label="Time range">
             {TIME_RANGES.map((r) => (
@@ -98,8 +115,62 @@ function TopBar() {
         >
           <RefreshCw size={14} aria-hidden className={fetching ? 'spin' : undefined} />
         </button>
+          </>
+        )}
+        <UserMenu />
       </div>
     </header>
+  );
+}
+
+/** Who is signed in, a link to their account, and sign-out. */
+function UserMenu() {
+  const user = useQuery(sessionQuery).data?.user;
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const [busy, setBusy] = useState(false);
+  if (!user) return null;
+  const signOut = async () => {
+    setBusy(true);
+    try {
+      await api.logout();
+    } catch {
+      // Even if the server cannot be reached, forget the session locally.
+    }
+    forgetSession(queryClient);
+    await navigate({ to: '/login' });
+  };
+  return (
+    <div className="user-menu" data-testid="user-menu">
+      <Link to="/account" className="user-chip" title={`Signed in as ${user.user_name} (${user.role})`}>
+        <UserRound size={14} aria-hidden />
+        <span className="user-name">{user.display_name}</span>
+        <span className="badge badge-muted">{user.role === 'admin' ? 'Admin' : 'Viewer'}</span>
+      </Link>
+      <button type="button" className="button icon-button" aria-label="Sign out" title="Sign out" onClick={signOut} disabled={busy}>
+        <LogOut size={14} aria-hidden />
+      </button>
+    </div>
+  );
+}
+
+/** The session could not be checked (e.g. PostgreSQL down): say so, offer a retry, never a sign-in form. */
+export function AuthCheckFailed({ error }: ErrorComponentProps) {
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  return (
+    <div className="auth-page">
+      <div className="auth-card">
+        <ErrorCallout
+          error={error}
+          title="Could not check your session"
+          onRetry={() => {
+            queryClient.removeQueries({ queryKey: sessionQuery.queryKey });
+            void router.invalidate();
+          }}
+        />
+      </div>
+    </div>
   );
 }
 
