@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Threading.RateLimiting;
+using Hostlight.Alerting;
 using Hostlight.ControlPlane;
 using Hostlight.ControlPlane.Identity;
 using Hostlight.Domain;
@@ -34,6 +35,7 @@ builder.Services.AddScoped<IHostInventory, HostInventory>();
 builder.Services.AddHostlightIdentity(config);
 builder.Services.AddHostlightQuery();
 builder.Services.AddHostlightIngestion(config);
+builder.Services.AddHostlightAlerting(config);
 builder.Services.AddHealthChecks()
     .AddCheck<PostgresHealthCheck>("postgres", tags: ["ready"])
     .AddCheck<ClickHouseHealthCheck>("clickhouse", tags: ["ready"]);
@@ -64,6 +66,11 @@ if (config.GetValue("Startup:MigrateOnStart", true))
     await Startup.MigrateAsync(app.Services, app.Lifetime.ApplicationStopping).ConfigureAwait(false);
 }
 
+if (!app.Services.GetRequiredService<SecretBox>().Encrypts)
+{
+    app.Logger.LogWarning("Alerting:SecretKey (HOSTLIGHT_SECRET_KEY) is not set: notification channel settings such as webhook URLs are stored unencrypted.");
+}
+
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 app.UseRateLimiter();
@@ -75,6 +82,7 @@ app.MapAgentEndpoints();
 app.MapIdentityEndpoints();
 // The read API needs a signed-in user; agent and OTLP endpoints keep their agent-key auth (ADR-016).
 app.MapGroup("").RequireAuthorization(AuthPolicies.Viewer).MapQueryEndpoints();
+app.MapGroup("").RequireAuthorization(AuthPolicies.Viewer).AddEndpointFilter(IdentityEndpoints.RequireClientHeader).MapAlertingEndpoints();
 app.MapOtlpHttp();
 app.MapGrpcService<OtlpGrpcService>();
 app.UseWebUi();

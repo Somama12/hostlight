@@ -22,6 +22,7 @@ COPY src/server/Hostlight.Storage.ClickHouse/*.csproj Hostlight.Storage.ClickHou
 COPY src/server/Hostlight.ControlPlane/*.csproj Hostlight.ControlPlane/
 COPY src/server/Hostlight.Ingestion/*.csproj Hostlight.Ingestion/
 COPY src/server/Hostlight.Query/*.csproj Hostlight.Query/
+COPY src/server/Hostlight.Alerting/*.csproj Hostlight.Alerting/
 COPY src/server/Hostlight.Server/*.csproj Hostlight.Server/
 RUN dotnet restore Hostlight.Server/Hostlight.Server.csproj
 COPY src/server/ .

@@ -3,6 +3,7 @@
     <Project Path="../../tests/server/Hostlight.IntegrationTests/Hostlight.IntegrationTests.csproj" />
     <Project Path="../../tests/server/Hostlight.UnitTests/Hostlight.UnitTests.csproj" />
   </Folder>
+  <Project Path="Hostlight.Alerting/Hostlight.Alerting.csproj" />
   <Project Path="Hostlight.ControlPlane/Hostlight.ControlPlane.csproj" />
   <Project Path="Hostlight.Domain/Hostlight.Domain.csproj" />
   <Project Path="Hostlight.Ingestion/Hostlight.Ingestion.csproj" />

@@ -9,6 +9,7 @@ using Hostlight.Domain;
 using Hostlight.Storage.ClickHouse;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using OpenTelemetry.Proto.Collector.Metrics.V1;
 using OpenTelemetry.Proto.Common.V1;
@@ -47,7 +48,8 @@ public sealed class Databases : IAsyncLifetime
 
 /// <summary>The real server in-process, wired to the test containers.</summary>
 public sealed class HostlightApp(Databases db, string clickHouseDatabase, Uri? clickHouseUrlOverride = null, bool migrate = true,
-    string? postgresOverride = null, string? webRoot = null, IReadOnlyDictionary<string, string>? settings = null)
+    string? postgresOverride = null, string? webRoot = null, IReadOnlyDictionary<string, string>? settings = null,
+    Action<IServiceCollection>? services = null)
     : WebApplicationFactory<Program>
 {
     public const string SetupCodeValue = "TEST-SETU-P000";
@@ -66,6 +68,8 @@ public sealed class HostlightApp(Databases db, string clickHouseDatabase, Uri? c
         builder.UseSetting("Startup:MigrateOnStart", migrate ? "true" : "false");
         builder.UseSetting("Auth:SetupCode", SetupCodeValue);
         builder.UseSetting("Auth:RateLimitPerMinute", "10000");
+        // Alert evaluation and dispatch run only where a test drives them (AlertingTests).
+        builder.UseSetting("Alerting:Enabled", "false");
         foreach (var (k, v) in settings ?? new Dictionary<string, string>())
         {
             builder.UseSetting(k, v);
@@ -73,6 +77,10 @@ public sealed class HostlightApp(Databases db, string clickHouseDatabase, Uri? c
         if (webRoot is not null)
         {
             builder.UseWebRoot(webRoot);
+        }
+        if (services is not null)
+        {
+            builder.ConfigureTestServices(services);
         }
     }
 
