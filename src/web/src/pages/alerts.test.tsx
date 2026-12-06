@@ -135,6 +135,8 @@ describe('rule editor', () => {
     await user.clear(screen.getByLabelText('Threshold (%)'));
     await user.type(screen.getByLabelText('Threshold (%)'), '85');
     await user.selectOptions(screen.getByLabelText('For'), '600');
+    await user.selectOptions(screen.getByLabelText('Notify while firing'), '14400');
+    expect(screen.getByLabelText('Notify while firing')).toHaveDisplayValue('Every 4 h');
     await user.click(await screen.findByRole('checkbox', { name: 'Pager' }));
     expect(screen.getByTestId('rule-preview')).toHaveTextContent('CPU usage above 85 % (average over 5 min) for 10 min');
     await user.click(screen.getByRole('button', { name: /create rule/i }));
@@ -142,7 +144,7 @@ describe('rule editor', () => {
     const post = calls.find((c) => c.method === 'POST')!;
     expect(JSON.parse(String(post.init!.body))).toMatchObject({
       name: 'Busy CPU', severity: 'critical', signal: 'cpu_utilization', operator: 'above', threshold: 85, aggregation: 'avg', window_seconds: 300,
-      for_seconds: 600, host_ids: [], channel_ids: ['c1'], filters: {}, enabled: true,
+      for_seconds: 600, host_ids: [], channel_ids: ['c1'], filters: {}, enabled: true, repeat_interval_seconds: 14400,
     });
   });
 });

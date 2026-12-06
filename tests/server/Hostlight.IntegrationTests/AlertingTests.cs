@@ -331,6 +331,55 @@ public sealed class AlertingTests(Databases db)
     }
 
     [Fact]
+    public async Task Repeat_notifications_remind_at_the_interval_and_pause_during_silences()
+    {
+        var clock = new TestClock();
+        var sender = new RecordingSender();
+        await using var app = App(db, "repeat", clock, sender);
+        await DisableDefaultRulesAsync(app);
+        using var admin = await app.CreateSignedInClientAsync(Roles.Admin);
+        var (agentId, key) = await app.EnrollAsync("machine-alert-repeat", "repeat-host");
+        await CreateChannelAsync(admin, new { name = "Everything", type = "webhook", url = "https://hooks.example.com/all" });
+        var bad = await JsonAsync(await SendAsync(admin, HttpMethod.Post, "/api/v1/alerts/rules",
+            new { name = "Too often", signal = "host_offline", threshold = 60, repeat_interval_seconds = 60 }), HttpStatusCode.BadRequest);
+        Assert.Contains("5 minutes to 7 days", bad.GetProperty("detail").GetString(), StringComparison.Ordinal);
+        var ruleId = await CreateRuleAsync(admin, new { name = "Gone quiet", signal = "host_offline", threshold = 60, severity = "critical", repeat_interval_seconds = 300 });
+        Assert.Equal(300, (await GetAsync(admin, $"/api/v1/alerts/rules/{ruleId}")).GetProperty("repeat_interval_seconds").GetInt32());
+
+        await HeartbeatAsync(app, key);
+        await EvaluateAsync(app);
+        async Task<List<AlertMessage>> PassAsync(TimeSpan after)
+        {
+            clock.Advance(after);
+            var before = sender.Sent.Count;
+            await EvaluateAsync(app);
+            await DispatchAsync(app);
+            return [.. sender.Sent.Skip(before).Select(x => x.Message)];
+        }
+
+        var first = Assert.Single(await PassAsync(TimeSpan.FromMinutes(2)));
+        Assert.Equal(("firing", false), (first.Status, first.Repeat));
+        Assert.Empty(await PassAsync(TimeSpan.FromMinutes(4)));
+        var reminder = Assert.Single(await PassAsync(TimeSpan.FromSeconds(90)));
+        Assert.Equal(("firing", true), (reminder.Status, reminder.Repeat));
+        Assert.Equal("[STILL FIRING] Gone quiet on repeat-host", WebhookTitle(reminder));
+        Assert.Equal(first.StartedAt, reminder.StartedAt);
+        Assert.Empty(await PassAsync(TimeSpan.FromMinutes(2)));
+
+        // No reminders while silenced; one as soon as the silence ends (the interval has passed).
+        var silence = await JsonAsync(await SendAsync(admin, HttpMethod.Post, "/api/v1/alerts/silences",
+            new { host_id = agentId, duration_minutes = 60, comment = "known" }), HttpStatusCode.Created);
+        Assert.Empty(await PassAsync(TimeSpan.FromMinutes(10)));
+        Assert.Equal(HttpStatusCode.NoContent, (await SendAsync(admin, HttpMethod.Delete, $"/api/v1/alerts/silences/{silence.GetProperty("id").GetString()}")).StatusCode);
+        Assert.True(Assert.Single(await PassAsync(TimeSpan.FromSeconds(30))).Repeat);
+
+        await HeartbeatAsync(app, key);
+        Assert.Equal("resolved", Assert.Single(await PassAsync(TimeSpan.FromSeconds(1))).Status);
+    }
+
+    private static string WebhookTitle(AlertMessage m) => NotificationSender.Title(m);
+
+    [Fact]
     public async Task Disk_alert_is_per_mount_point_and_goes_to_no_data_when_the_host_stops_sending()
     {
         var clock = new TestClock();

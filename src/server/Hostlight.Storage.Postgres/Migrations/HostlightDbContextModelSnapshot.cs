@@ -262,6 +262,10 @@ namespace Hostlight.Storage.Postgres.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_evaluated_at");
 
+                    b.Property<DateTimeOffset?>("LastNotifiedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_notified_at");
+
                     b.Property<string>("LastNotifiedState")
                         .HasMaxLength(16)
                         .HasColumnType("character varying(16)")
@@ -374,6 +378,10 @@ namespace Hostlight.Storage.Postgres.Migrations
                         .HasMaxLength(8)
                         .HasColumnType("character varying(8)")
                         .HasColumnName("operator");
+
+                    b.Property<int?>("RepeatIntervalSeconds")
+                        .HasColumnType("integer")
+                        .HasColumnName("repeat_interval_seconds");
 
                     b.Property<string>("Severity")
                         .IsRequired()

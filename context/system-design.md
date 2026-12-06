@@ -1006,8 +1006,11 @@ ClickHouse replication/sharding.
 * **Consequences:** Per pass, about one ClickHouse query per enabled rule
   (two for memory, swap and load) and one short PostgreSQL transaction; at most
   500 instances per rule. Losing `HOSTLIGHT_SECRET_KEY` means re-entering
-  channel settings. No repeat notifications for long-firing alerts, no grouping,
-  no escalation yet.
+  channel settings. Repeat notifications (M5): a rule's
+  `repeat_interval_seconds` re-sends the firing message (`repeat: true`,
+  `[STILL FIRING]`) while the alert keeps firing, after a firing notice went
+  out and not during a silence; `alert_instances.last_notified_at` tracks it.
+  No grouping or escalation yet.
 * **Verification:** 40 unit tests (state machine, signal maths, formatting,
   payloads, encryption, backoff); 8 integration tests against real PostgreSQL
   and ClickHouse (roles and validation, pending to firing to resolved with one

@@ -210,6 +210,8 @@ export interface AlertRule {
   for_seconds: number;
   host_ids: string[];
   channel_ids: string[];
+  /** Firing notification repeated this often while the alert keeps firing; null sends it once. */
+  repeat_interval_seconds: number | null;
   unit: SignalUnit;
   created_at: string;
   updated_at: string;
@@ -223,7 +225,7 @@ export interface AlertRule {
 export type AlertRuleInput = Pick<
   AlertRule,
   'name' | 'severity' | 'signal' | 'aggregation' | 'window_seconds' | 'operator' | 'threshold' | 'for_seconds' | 'host_ids' | 'channel_ids' | 'filters'
-> & { description?: string | null; enabled?: boolean; metric?: string | null };
+> & { description?: string | null; enabled?: boolean; metric?: string | null; repeat_interval_seconds?: number | null };
 
 export interface ActiveAlert {
   id: string;

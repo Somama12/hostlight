@@ -92,7 +92,7 @@ Viewers can read everything below; changes need the admin role and the
 | `GET /api/v1/alerts/active?host_id=` | viewer | Pending, firing and no-data alerts with value, threshold, host, labels, `silenced`; counts per state. |
 | `GET /api/v1/alerts/history?rule_id=&host_id=&cursor=&limit=` | viewer | State changes, newest first (`next_cursor` for paging; 30-day retention). |
 | `GET /api/v1/alerts/rules`, `GET /rules/{id}` | viewer | Rules with current counts, `last_evaluated_at` and `last_error`. |
-| `POST /api/v1/alerts/rules`, `PUT /rules/{id}`, `DELETE /rules/{id}` | admin | Body: `name, description?, enabled?, severity (critical\|warning\|info), signal, metric? (signal "metric"), filters? {label: value}, aggregation (avg\|max\|min\|last), window_seconds (60 to 86400), operator (above\|below), threshold, for_seconds (0 to 86400), host_ids? (empty = all), channel_ids?`. Percent thresholds are 0 to 100. 400 invalid, 409 duplicate name. |
+| `POST /api/v1/alerts/rules`, `PUT /rules/{id}`, `DELETE /rules/{id}` | admin | Body: `name, description?, enabled?, severity (critical\|warning\|info), signal, metric? (signal "metric"), filters? {label: value}, aggregation (avg\|max\|min\|last), window_seconds (60 to 86400), operator (above\|below), threshold, for_seconds (0 to 86400), host_ids? (empty = all), channel_ids?, repeat_interval_seconds? (300 to 604800; null or 0 = notify once)`. Percent thresholds are 0 to 100. 400 invalid, 409 duplicate name. |
 | `GET /api/v1/alerts/channels` | viewer | Channels without secrets (`url_hint` shows scheme and host only), `encrypted_at_rest`, `email_configured`. |
 | `POST /api/v1/alerts/channels`, `PUT /channels/{id}`, `DELETE /channels/{id}` | admin | `name, type (email\|slack\|teams\|webhook), send_all, enabled, addresses (email), url, secret (webhook signing key)`. On PUT, omitted `url` and `secret` keep the saved values; `secret: ""` removes it. |
 | `POST /api/v1/alerts/channels/{id}/test` | admin | Sends a test message now: `{ ok, error }`. |
@@ -112,7 +112,10 @@ Webhook channels receive `POST` with `Content-Type: application/json`:
 }
 ```
 
-`status` is `firing`, `resolved` (with `resolved_at`) or `test`. With a signing
+`status` is `firing`, `resolved` (with `resolved_at`) or `test`. A reminder for
+an alert that is still firing (the rule's `repeat_interval_seconds`) is a
+`firing` message with `"repeat": true`; its title starts with `[STILL FIRING]`.
+No reminders are sent while a silence matches. With a signing
 secret, `X-Hostlight-Signature: sha256=<hex HMAC-SHA256 of the raw body>`.
 Delivery is at least once: a receiver may see a message twice after a crash.
 

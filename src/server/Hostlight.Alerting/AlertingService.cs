@@ -9,12 +9,12 @@ namespace Hostlight.Alerting;
 
 public sealed record RuleInput(string? Name, string? Description, bool? Enabled, string? Severity, string? Signal, string? Metric,
     Dictionary<string, string>? Filters, string? Aggregation, int? WindowSeconds, string? Operator, double? Threshold, int? ForSeconds,
-    List<Guid>? HostIds, List<Guid>? ChannelIds);
+    List<Guid>? HostIds, List<Guid>? ChannelIds, int? RepeatIntervalSeconds = null);
 
 public sealed record RuleView(Guid Id, string Name, string? Description, bool Enabled, string Severity, string Signal, string? Metric,
     IReadOnlyDictionary<string, string> Filters, string Aggregation, int WindowSeconds, string Operator, double Threshold, int ForSeconds,
     IReadOnlyList<Guid> HostIds, IReadOnlyList<Guid> ChannelIds, string Unit, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt,
-    DateTimeOffset? LastEvaluatedAt, string? LastError, int Firing, int Pending, int NoData);
+    DateTimeOffset? LastEvaluatedAt, string? LastError, int Firing, int Pending, int NoData, int? RepeatIntervalSeconds);
 
 public sealed record ActiveAlertView(Guid Id, Guid RuleId, string RuleName, string Severity, string Signal, string Unit, string State, double? Value,
     string Operator, double Threshold, Guid? HostId, string? HostName, IReadOnlyDictionary<string, string> Labels, DateTimeOffset ActiveSince,
@@ -57,6 +57,8 @@ public sealed partial class AlertingService(HostlightDbContext db, TimeProvider 
     public const int MaxRules = 200;
     public const int MaxChannels = 50;
     public const int MaxHostsPerRule = 200;
+    public const int MinRepeatSeconds = 300;
+    public const int MaxRepeatSeconds = 7 * 86_400;
 
     [GeneratedRegex(@"^[A-Za-z_][A-Za-z0-9_.\-/]{0,254}$")]
     private static partial Regex MetricName();
@@ -204,6 +206,11 @@ public sealed partial class AlertingService(HostlightDbContext db, TimeProvider 
         {
             return "\"For\" must be between 0 and 24 hours.";
         }
+        var repeat = input.RepeatIntervalSeconds is null or 0 ? (int?)null : input.RepeatIntervalSeconds;
+        if (repeat is < MinRepeatSeconds or > MaxRepeatSeconds)
+        {
+            return "Repeat notifications every 5 minutes to 7 days, or leave it off.";
+        }
         string? metric = null;
         if (signal.Id == Signals.Metric)
         {
@@ -270,13 +277,14 @@ public sealed partial class AlertingService(HostlightDbContext db, TimeProvider 
         rule.ForSeconds = forSeconds;
         rule.HostIds = hostIds;
         rule.ChannelIds = channelIds;
+        rule.RepeatIntervalSeconds = repeat;
         return null;
     }
 
     private static RuleView ToView(AlertRule r, int firing, int pending, int noData) =>
         new(r.Id, r.Name, r.Description, r.Enabled, r.Severity, r.Signal, r.Metric, SignalReader.ParseFilters(r.Filters), r.Aggregation, r.WindowSeconds,
             r.Operator, r.Threshold, r.ForSeconds, r.HostIds, r.ChannelIds, Signals.Find(r.Signal)?.Unit ?? Units.Value, r.CreatedAt, r.UpdatedAt,
-            r.LastEvaluatedAt, r.LastError, firing, pending, noData);
+            r.LastEvaluatedAt, r.LastError, firing, pending, noData, r.RepeatIntervalSeconds);
 
     // ---------------------------------------------------------------- alerts
 

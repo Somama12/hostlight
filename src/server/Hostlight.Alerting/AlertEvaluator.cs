@@ -250,11 +250,17 @@ public sealed class AlertEvaluator(IServiceScopeFactory scopes, TimeProvider tim
                     eventId = ev.Id;
                 }
 
-                if (step.Notify is { } kind)
+                // Still firing after a firing notification went out: remind at the rule's repeat interval (not while silenced).
+                var repeat = step.Notify is null && step.State == AlertStates.Firing && step.LastNotifiedState == AlertStates.Firing && !silenced
+                    && rule.RepeatIntervalSeconds is > 0 && row is not null
+                    && now - (row.LastNotifiedAt ?? row.FiredAt ?? now) >= TimeSpan.FromSeconds(rule.RepeatIntervalSeconds.Value);
+                var notifiedAt = row?.LastNotifiedAt;
+                if ((repeat ? AlertStates.Firing : step.Notify) is { } kind)
                 {
+                    notifiedAt = now;
                     var labels = v?.Labels ?? JsonSerializer.Deserialize<Dictionary<string, string>>(row!.Labels)!;
                     var message = BuildMessage(rule, signal, kind, labels, agentId, value, step.Notify == "resolved" ? row?.ActiveSince : step.ActiveSince,
-                        now, v is null && kind == "resolved", options.Value.PublicUrl);
+                        now, v is null && kind == "resolved", options.Value.PublicUrl) with { Repeat = repeat };
                     var payload = JsonSerializer.Serialize(message, AlertJson.Options);
                     foreach (var ch in channels.Where(c => c.SendAll || rule.ChannelIds.Contains(c.Id)))
                     {
@@ -300,6 +306,7 @@ public sealed class AlertEvaluator(IServiceScopeFactory scopes, TimeProvider tim
                 row.StateChangedAt = step.StateChangedAt;
                 row.LastEvaluatedAt = now;
                 row.LastNotifiedState = step.LastNotifiedState;
+                row.LastNotifiedAt = notifiedAt;
             }
         }
         return new EvaluationResult(true, snapshot.Count, changes, notifications, errors.Count);

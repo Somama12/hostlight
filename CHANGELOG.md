@@ -42,7 +42,8 @@ ingested over OpenTelemetry and sized for a single 2 vCPU / 4 GB VM.
   server-side sessions, command-line user management.
 - **Alerting**: default host alerts, rules on any host signal or gauge metric,
   notifications by email, Slack, Microsoft Teams and signed webhooks when an
-  alert fires and when it resolves, silences, 30 days of history; channel
+  alert fires and when it resolves, optional reminders while it keeps firing,
+  silences, 30 days of history; channel
   settings encrypted with `HOSTLIGHT_SECRET_KEY`.
 - **Operations**: `scripts/backup.sh` and `scripts/restore.sh` (PostgreSQL dump,
   ClickHouse backup and the key file), tested end to end in CI; Docker Compose
