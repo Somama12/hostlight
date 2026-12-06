@@ -19,6 +19,8 @@ public sealed class NotificationDispatcher(IServiceScopeFactory scopes, TimeProv
     ILogger<NotificationDispatcher> logger) : BackgroundService
 {
     public const int BatchSize = 20;
+    /// <summary>Channels sent to at the same time in one pass.</summary>
+    public const int MaxParallelChannels = 8;
     private static readonly TimeSpan Lease = TimeSpan.FromMinutes(2);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -89,28 +91,37 @@ public sealed class NotificationDispatcher(IServiceScopeFactory scopes, TimeProv
         var channelIds = claimed.Select(d => d.ChannelId).Distinct().ToList();
         var channels = await db.NotificationChannels.AsNoTracking().Where(c => channelIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, ct).ConfigureAwait(false);
 
-        foreach (var d in claimed.OrderBy(d => d.CreatedAt))
+        // Channels are sent to in parallel, so one endpoint that hangs until its timeout does not
+        // hold up the others. Within a channel rows go one at a time, oldest first, so a "resolved"
+        // never overtakes its "firing" in the same pass. Database writes stay sequential afterwards (one DbContext).
+        var ordered = claimed.OrderBy(d => d.CreatedAt).ToList();
+        var errors = new string?[ordered.Count];
+        using var gate = new SemaphoreSlim(MaxParallelChannels);
+        await Task.WhenAll(ordered.Select((d, i) => (d, i)).GroupBy(x => x.d.ChannelId).Select(async group =>
         {
-            string? error = null;
+            await gate.WaitAsync(ct).ConfigureAwait(false);
             try
             {
-                if (!channels.TryGetValue(d.ChannelId, out var ch))
+                string? failed = null;
+                foreach (var (d, i) in group)
                 {
-                    throw new NotificationException("The channel no longer exists.");
+                    // After a failure the rest of this channel's rows wait for the next try, so a
+                    // hanging endpoint costs one timeout per pass and the pass stays inside the lease.
+                    errors[i] = failed is null
+                        ? failed = await SendOneAsync(d, channels, sender, box, ct).ConfigureAwait(false)
+                        : $"Not sent: an earlier notification to this channel failed: {failed}";
                 }
-                if (!ch.Enabled)
-                {
-                    throw new NotificationException("The channel is turned off.");
-                }
-                var config = JsonSerializer.Deserialize<ChannelConfig>(box.Unprotect(ch.Config), AlertJson.Options)!;
-                var message = JsonSerializer.Deserialize<AlertMessage>(d.Payload, AlertJson.Options)!;
-                await sender.SendAsync(ch.Type, config, message, ct).ConfigureAwait(false);
             }
-            catch (Exception ex) when (ex is NotificationException or InvalidOperationException or FormatException or JsonException)
+            finally
             {
-                error = ex.Message;
+                gate.Release();
             }
+        })).ConfigureAwait(false);
 
+        for (var i = 0; i < ordered.Count; i++)
+        {
+            var d = ordered[i];
+            var error = errors[i];
             var done = time.GetUtcNow();
             if (error is null)
             {
@@ -133,6 +144,30 @@ public sealed class NotificationDispatcher(IServiceScopeFactory scopes, TimeProv
                 giveUp ? ", giving up" : "", error);
         }
         return claimed.Count;
+    }
+
+    private static async Task<string?> SendOneAsync(NotificationDelivery d, Dictionary<Guid, NotificationChannel> channels, INotificationSender sender,
+        SecretBox box, CancellationToken ct)
+    {
+        try
+        {
+            if (!channels.TryGetValue(d.ChannelId, out var ch))
+            {
+                throw new NotificationException("The channel no longer exists.");
+            }
+            if (!ch.Enabled)
+            {
+                throw new NotificationException("The channel is turned off.");
+            }
+            var config = JsonSerializer.Deserialize<ChannelConfig>(box.Unprotect(ch.Config), AlertJson.Options)!;
+            var message = JsonSerializer.Deserialize<AlertMessage>(d.Payload, AlertJson.Options)!;
+            await sender.SendAsync(ch.Type, config, message, ct).ConfigureAwait(false);
+            return null;
+        }
+        catch (Exception ex) when (ex is NotificationException or InvalidOperationException or FormatException or JsonException)
+        {
+            return ex.Message;
+        }
     }
 
     /// <summary>30 s after the first failure, doubling, at most 1 h.</summary>

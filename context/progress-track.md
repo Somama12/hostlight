@@ -329,6 +329,18 @@ runs on 2026-12-06 in the cloud workspace (Ubuntu 24.04, 4 vCPU).
       webhook sink, including a final phase where the agent stops and "Host not
       reporting" fires (60 s threshold) and reaches the webhook. Idle memory:
       server 203 MiB, PostgreSQL 27 MiB, ClickHouse 113 MiB, agent 14.6 MiB.
+- [x] Live verification after merge (2026-12-06) on the real stack: email
+      (Mailpit), Slack and Teams against local receivers that validate payloads
+      the way the services do (Block Kit limits; Adaptive Card parsed with the
+      official `adaptivecards` library), signed webhook, silences (fires while
+      silenced without a notice, notice when the silence ends, resolved notice
+      during a silence), recovery notices, and failures: HTTP 500, Slack-style
+      404, unknown host, a hanging endpoint, SMTP down and back (retried and
+      delivered), give-up after 10 attempts, server restart with pending rows.
+      Real Slack and Teams workspaces were not used (none available).
+- [x] Fix from that run: a hanging endpoint delayed every other notification
+      by its 10 s timeout; channels are now sent to in parallel (new
+      integration test, 60 integration tests pass)
 - [ ] Private-address protection for webhook targets
 - [ ] Repeat notifications and grouping
 

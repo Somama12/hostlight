@@ -440,7 +440,11 @@ encrypted at rest), `alert_rules`, `alert_states`, `alert_events`, `audit_log`.
   "firing" per firing period, "resolved" only after a "firing" went out.
   Silences (rule, host, or both; 5 minutes to 30 days) suppress dispatch, not
   evaluation, so history stays complete; an alert still firing when its silence
-  ends is sent then.
+  ends is sent then. A "resolved" notice still goes out during a silence when its
+  "firing" notice was sent, so receivers can close the incident they opened.
+* The dispatcher sends to up to 8 channels at once and to one channel in order,
+  so a hanging endpoint (10 s timeout) does not delay other channels; after a
+  failure the channel's remaining rows in that pass wait for its next retry.
 * Channels: email (SMTP settings are server configuration, `Smtp:*`), Slack
   incoming webhooks, Microsoft Teams Workflows webhooks (Adaptive Card; the old
   Office 365 connector cards are retired), and a generic JSON webhook with an
