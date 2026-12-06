@@ -14,6 +14,9 @@ public static class Secrets
     /// <summary>Prefix of agent keys.</summary>
     public const string AgentKeyPrefix = "hlak_";
 
+    /// <summary>Prefix of ingest keys (OpenTelemetry SDKs and Collectors).</summary>
+    public const string IngestKeyPrefix = "hlik_";
+
     /// <summary>Prefix of browser session tokens (cookie value).</summary>
     public const string SessionTokenPrefix = "hlst_";
 

@@ -26,6 +26,9 @@ with any value; requests without it get 403 (CSRF protection).
 | `GET /api/v1/users` | admin | All users (never password hashes). |
 | `POST /api/v1/users` | admin | `{ user_name, display_name?, password, role: "admin" \| "viewer" }`. 201, 409 if the name exists. |
 | `DELETE /api/v1/users/{id}` | admin | Deletes the user and ends their sessions. 409 for yourself or the last admin. |
+| `GET /api/v1/ingest-keys` | admin | API keys for OpenTelemetry SDKs and Collectors: `{ keys: [{ id, name, key_prefix, created_by, created_at, last_used_at, revoked_at }] }`. Never the secret. |
+| `POST /api/v1/ingest-keys` | admin | `{ name }` (1 to 128 characters). 201 with `{ key, secret }`; the `hlik_...` secret is returned only here (`Cache-Control: no-store`). 400 for a bad name or more than 100 active keys. |
+| `DELETE /api/v1/ingest-keys/{id}` | admin | Revokes the key. 204, 404 if unknown. Usage: [OpenTelemetry guide](../deployment/opentelemetry.md). |
 
 User names are case-insensitive (stored lower-case), 2 to 64 characters of
 letters, digits and `. _ @ + -`. Passwords: 12 to 128 characters, not the user

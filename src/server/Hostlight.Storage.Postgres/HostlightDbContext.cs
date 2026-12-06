@@ -7,6 +7,7 @@ public sealed class HostlightDbContext(DbContextOptions<HostlightDbContext> opti
 {
     public DbSet<EnrollmentToken> EnrollmentTokens => Set<EnrollmentToken>();
     public DbSet<Agent> Agents => Set<Agent>();
+    public DbSet<IngestKey> IngestKeys => Set<IngestKey>();
     public DbSet<User> Users => Set<User>();
     public DbSet<UserSession> UserSessions => Set<UserSession>();
     public DbSet<AlertRule> AlertRules => Set<AlertRule>();
@@ -48,6 +49,16 @@ public sealed class HostlightDbContext(DbContextOptions<HostlightDbContext> opti
             e.HasIndex(x => x.KeyHash).IsUnique();
             e.HasIndex(x => new { x.TenantId, x.MachineId }).IsUnique();
             e.HasOne<EnrollmentToken>().WithMany().HasForeignKey(x => x.EnrollmentTokenId).OnDelete(DeleteBehavior.SetNull);
+        });
+        modelBuilder.Entity<IngestKey>(e =>
+        {
+            e.ToTable("ingest_keys");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.TenantId).HasMaxLength(64);
+            e.Property(x => x.Name).HasMaxLength(128);
+            e.Property(x => x.KeyDisplayPrefix).HasMaxLength(32);
+            e.Property(x => x.CreatedBy).HasMaxLength(64);
+            e.HasIndex(x => x.KeyHash).IsUnique();
         });
         modelBuilder.Entity<User>(e =>
         {

@@ -303,9 +303,9 @@ limits and authentication. As built for logs:
 
 | Surface | Protocol | Auth | Notes |
 |---|---|---|---|
-| Telemetry ingest | OTLP gRPC :4317 (metrics and logs), OTLP HTTP `/v1/metrics` and `/v1/logs` on :4318 and :8080 | Agent key [built]; ingest keys for SDKs (planned, M2) | Standard OTLP so any SDK/Collector works. Protobuf or JSON, gzip or identity. Retryable failures: HTTP 503 + `Retry-After`, gRPC `UNAVAILABLE` |
+| Telemetry ingest | OTLP gRPC :4317 (metrics and logs), OTLP HTTP `/v1/metrics` and `/v1/logs` on :4318 and :8080 | Agent key [built]; ingest key `hlik_` for SDKs and Collectors [built, M5]: write-only, no host identity (a sent `hostlight.agent.id` is dropped) | Standard OTLP so any SDK/Collector works. Protobuf or JSON, gzip or identity. Retryable failures: HTTP 503 + `Retry-After`, gRPC `UNAVAILABLE` |
 | Agent control | REST `POST /api/v1/agents/enroll`, `POST /api/v1/agents/heartbeat` | Enrollment token, then agent key | JSON in snake_case. Enroll is rate limited to 30 requests/min per client IP. Errors are RFC 9457 problem details |
-| UI and automation | REST `/api/v1/...` JSON. Built (M2): `GET /api/v1/hosts`, `/hosts/{id}`, `/hosts/{id}/metrics`, `/hosts/{id}/timeseries`; (M2.1): `/api/v1/auth/*`, `/api/v1/users`; (M4): `/api/v1/alerts/{signals,active,history,rules,channels,deliveries,silences}`; (M3): `/api/v1/logs`, `/logs/histogram`, `/logs/facets`, `/logs/tail` (server-sent events) (see `docs/api/`) | Session cookie with roles (M2.1, ADR-016); API keys for automation planned | Versioned; OpenAPI document generated from code (planned) |
+| UI and automation | REST `/api/v1/...` JSON. Built (M2): `GET /api/v1/hosts`, `/hosts/{id}`, `/hosts/{id}/metrics`, `/hosts/{id}/timeseries`; (M2.1): `/api/v1/auth/*`, `/api/v1/users`; (M4): `/api/v1/alerts/{signals,active,history,rules,channels,deliveries,silences}`; (M3): `/api/v1/logs`, `/logs/histogram`, `/logs/facets`, `/logs/tail` (server-sent events); (M5): `/api/v1/ingest-keys` (admin) (see `docs/api/`) | Session cookie with roles (M2.1, ADR-016); API keys for automation planned | Versioned; OpenAPI document generated from code (planned) |
 | Health | `/healthz` (liveness), `/readyz` (readiness: PG + CH reachable, migrations applied) | None, no sensitive data | |
 | Self-metrics | `/metrics` Prometheus format | Disabled by default or bound to an internal port | |
 
@@ -499,6 +499,9 @@ encrypted at rest), `alert_rules`, `alert_states`, `alert_events`, `audit_log`.
   and reset passwords from the CLI.
 * **Machines**: agent keys and ingest keys are random 256-bit secrets, stored as
   SHA-256 hashes, sent as Bearer tokens, revocable, scoped (ingest-only vs API).
+  Ingest keys (built in M5, table `ingest_keys`) are created by admins in the UI
+  or CLI, shown once, capped at 100 active keys, and cannot heartbeat or carry
+  an agent identity.
 * **Authorization**: roles `admin` and `viewer` (built in M2.1), enforced by
   ASP.NET Core policies at the endpoint level: the host and time-series API
   needs either role, user management needs `admin`; alert rules, channels and

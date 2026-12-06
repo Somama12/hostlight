@@ -27,7 +27,7 @@ public sealed class LogsIngestor(ILogWriter writer, ILogFeed feed, IOptions<Inge
         if (result.Rejected > 0)
         {
             metrics.LogsRejected.Add(result.Rejected);
-            logger.LogDebug("Rejected {Count} log records from agent {AgentId}: {Reason}", result.Rejected, principal.AgentId, result.RejectionMessage);
+            logger.LogDebug("Rejected {Count} log records from {PrincipalId}: {Reason}", result.Rejected, principal.Id, result.RejectionMessage);
         }
         if (result.Rows.Count > 0)
         {

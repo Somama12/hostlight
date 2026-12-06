@@ -20,6 +20,8 @@ import type {
   TimeseriesResponse,
   User,
   UserListResponse,
+  IngestKeyListResponse,
+  CreatedIngestKey,
 } from './types';
 
 /**
@@ -115,6 +117,15 @@ export const api = {
   },
   deleteUser(id: string) {
     return request<void>(`/api/v1/users/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  },
+  ingestKeys(signal?: AbortSignal) {
+    return getJson<IngestKeyListResponse>('/api/v1/ingest-keys', signal);
+  },
+  createIngestKey(name: string) {
+    return request<CreatedIngestKey>('/api/v1/ingest-keys', { method: 'POST', body: { name } });
+  },
+  revokeIngestKey(id: string) {
+    return request<void>(`/api/v1/ingest-keys/${encodeURIComponent(id)}`, { method: 'DELETE' });
   },
   hosts(cursor?: string | null, limit = 100, signal?: AbortSignal) {
     const q = new URLSearchParams({ limit: String(limit) });

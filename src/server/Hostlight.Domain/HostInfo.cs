@@ -28,4 +28,16 @@ public sealed record AgentStatus
 }
 
 /// <summary>An authenticated telemetry sender.</summary>
-public sealed record IngestPrincipal(string TenantId, Guid AgentId);
+/// <summary>
+/// Who sent telemetry: an enrolled agent (one host) or an ingest key (applications, OpenTelemetry
+/// SDKs and Collectors). Exactly one of <see cref="AgentId"/> and <see cref="IngestKeyId"/> is set.
+/// </summary>
+public sealed record IngestPrincipal(string TenantId, Guid? AgentId, Guid? IngestKeyId = null)
+{
+    public static IngestPrincipal ForAgent(string tenantId, Guid agentId) => new(tenantId, agentId);
+
+    public static IngestPrincipal ForIngestKey(string tenantId, Guid keyId) => new(tenantId, null, keyId);
+
+    /// <summary>Id of the agent or the ingest key; scopes deduplication tokens.</summary>
+    public Guid Id => AgentId ?? IngestKeyId ?? throw new InvalidOperationException("principal has no id");
+}

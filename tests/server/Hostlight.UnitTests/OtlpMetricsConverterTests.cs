@@ -169,13 +169,14 @@ public class OtlpMetricsConverterTests
     }
 
     [Fact]
-    public void Without_an_agent_id_sender_attributes_are_kept()
+    public void Without_an_agent_id_a_sender_supplied_agent_id_is_removed()
     {
         var req = Request(Gauge("m", Point(1)));
         req.ResourceMetrics[0].Resource.Attributes.Add(Kv("hostlight.agent.id", "from-sender"));
 
         var r = OtlpMetricsConverter.Convert(req, "t", Now, Limits);
 
-        Assert.Contains(Assert.Single(r.Series).Labels, kv => kv.Key == "hostlight.agent.id" && kv.Value == "from-sender");
+        // An ingest key has no host identity, so it must not be able to claim one.
+        Assert.DoesNotContain(Assert.Single(r.Series).Labels, kv => kv.Key == "hostlight.agent.id");
     }
 }

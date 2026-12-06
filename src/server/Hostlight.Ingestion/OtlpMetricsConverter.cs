@@ -99,6 +99,11 @@ public static class OtlpMetricsConverter
                         {
                             labels[AgentIdLabel] = agentId;
                         }
+                        else
+                        {
+                            // Ingest keys (and tests) send no agent: a claimed host id is never trusted.
+                            labels.Remove(AgentIdLabel);
+                        }
                         if (Validate(labels, limits) is { } problem)
                         {
                             rejections.Add(1, problem);

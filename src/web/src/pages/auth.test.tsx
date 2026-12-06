@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { SessionResponse, User } from '../api/types';
+import type { IngestKey, SessionResponse, User } from '../api/types';
 import { safeRedirect, passwordProblem } from '../lib/session';
 import { jsonResponse, renderAt } from '../test/render';
 
@@ -192,6 +192,58 @@ describe('roles', () => {
     await user.click(screen.getByRole('button', { name: 'Delete vic' }));
     await user.click(screen.getByRole('button', { name: 'Delete vic' }));
     await waitFor(() => expect(calls.some((c) => c.method === 'DELETE' && c.url === '/api/v1/users/u2')).toBe(true));
+  });
+});
+
+describe('API keys', () => {
+  const keys: IngestKey[] = [
+    { id: 'k1', name: 'checkout', key_prefix: 'hlik_ab12cd', created_by: 'ada', created_at: '2026-12-01T00:00:00Z', last_used_at: null, revoked_at: null },
+    { id: 'k2', name: 'old', key_prefix: 'hlik_zz99yy', created_by: null, created_at: '2026-11-01T00:00:00Z', last_used_at: null, revoked_at: '2026-11-02T00:00:00Z' },
+  ];
+
+  it('are for admins only', async () => {
+    mockApi({ 'GET /api/v1/auth/session': session({ user: viewer }), 'GET /api/v1/hosts': emptyHosts });
+    const { router } = renderAt('/settings/api-keys');
+    expect(await screen.findByTestId('no-hosts')).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/hosts');
+    expect(screen.queryByRole('link', { name: 'API keys' })).not.toBeInTheDocument();
+  });
+
+  it('can be created, shown once with setup snippets, and revoked', async () => {
+    const created = { key: { ...keys[0]!, id: 'k3', name: 'edge-collector' }, secret: 'hlik_secretvalue123' };
+    const calls = mockApi({
+      'GET /api/v1/auth/session': session({ user: admin }),
+      'GET /api/v1/ingest-keys': () => jsonResponse({ keys }),
+      'POST /api/v1/ingest-keys': () => jsonResponse(created, 201),
+      'DELETE /api/v1/ingest-keys/': () => new Response(null, { status: 204 }),
+    });
+    renderAt('/settings/api-keys');
+    const table = await screen.findByTestId('ingest-keys-table');
+    const rows = within(table).getAllByRole('row');
+    expect(rows).toHaveLength(3);
+    expect(rows[1]).toHaveTextContent('hlik_ab12cd');
+    expect(rows[2]).toHaveTextContent('Revoked');
+    expect(within(rows[2]!).queryByRole('button')).not.toBeInTheDocument();
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Create key' }));
+    const form = screen.getByRole('region', { name: 'Create API key' });
+    await user.click(within(form).getByRole('button', { name: 'Create key' }));
+    expect(within(form).getByText(/Give the key a name/)).toBeInTheDocument();
+    expect(calls.some((c) => c.method === 'POST')).toBe(false);
+
+    await user.type(within(form).getByLabelText('Name'), 'edge-collector');
+    await user.click(within(form).getByRole('button', { name: 'Create key' }));
+    const shown = await screen.findByRole('region', { name: 'New API key' });
+    expect(within(shown).getByTestId('ingest-key-secret')).toHaveTextContent('hlik_secretvalue123');
+    expect(shown).toHaveTextContent('OTEL_EXPORTER_OTLP_HEADERS');
+    expect(JSON.parse(String(calls.find((c) => c.method === 'POST')!.init!.body))).toEqual({ name: 'edge-collector' });
+    await user.click(within(shown).getByRole('button', { name: 'Done' }));
+    expect(screen.queryByRole('region', { name: 'New API key' })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Revoke checkout' }));
+    await user.click(screen.getByRole('button', { name: 'Revoke checkout' }));
+    await waitFor(() => expect(calls.some((c) => c.method === 'DELETE' && c.url === '/api/v1/ingest-keys/k1')).toBe(true));
   });
 });
 

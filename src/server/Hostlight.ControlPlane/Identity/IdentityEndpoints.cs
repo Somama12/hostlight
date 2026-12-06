@@ -151,7 +151,7 @@ public static class IdentityEndpoints
         return await next(ctx).ConfigureAwait(false);
     }
 
-    private static async ValueTask<object?> MapUnavailable(EndpointFilterInvocationContext ctx, EndpointFilterDelegate next)
+    public static async ValueTask<object?> MapUnavailable(EndpointFilterInvocationContext ctx, EndpointFilterDelegate next)
     {
         try
         {

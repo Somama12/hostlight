@@ -1,6 +1,7 @@
 # Deployment
 
 > Start with the [install guide](install.md) and [backup and restore](backup-restore.md).
+> To send data from OpenTelemetry SDKs or Collectors, see [OpenTelemetry](opentelemetry.md).
 > This page is the configuration reference. There is no released image yet
 > (v0.1 is being prepared); the server is built from source.
 

@@ -33,7 +33,8 @@ public static class OtlpLogsConverter
         var nowNs = ToNanos(now);
         var minNs = ToNanos(now - limits.MaxLogAge);
         var maxNs = ToNanos(now + limits.MaxFutureSkew);
-        var agentId = principal.AgentId.ToString("D");
+        // Logs from an ingest key belong to no enrolled host: any host id the sender claims is dropped.
+        var agentId = principal.AgentId?.ToString("D");
         var rows = new List<LogRow>();
         long tooOld = 0, tooNew = 0;
         var index = 0;
@@ -41,7 +42,14 @@ public static class OtlpLogsConverter
         foreach (var rl in request.ResourceLogs)
         {
             var resource = Attributes(rl.Resource?.Attributes, limits, out _);
-            resource[OtlpMetricsConverter.AgentIdLabel] = agentId;
+            if (agentId is null)
+            {
+                resource.Remove(OtlpMetricsConverter.AgentIdLabel);
+            }
+            else
+            {
+                resource[OtlpMetricsConverter.AgentIdLabel] = agentId;
+            }
             var hostName = resource.GetValueOrDefault("host.name") ?? "";
             var service = resource.GetValueOrDefault("service.name") is { Length: > 0 } s ? s : UnknownService;
             var resourceList = Sorted(resource);
@@ -91,7 +99,7 @@ public static class OtlpLogsConverter
                         TimeNanos = ts,
                         ObservedNanos = observed,
                         RecordId = RecordId(dedupToken, position),
-                        HostId = agentId,
+                        HostId = agentId ?? "",
                         HostName = hostName,
                         ServiceName = Cut(service, 255),
                         Source = Cut(source, 1024),

@@ -15,6 +15,24 @@ public sealed class EnrollmentToken
     public DateTimeOffset? RevokedAt { get; set; }
 }
 
+/// <summary>
+/// A key for applications that send OTLP directly (OpenTelemetry SDKs and Collectors). It can
+/// only write telemetry, never read it, and its data belongs to no enrolled host. Only the hash is stored.
+/// </summary>
+public sealed class IngestKey
+{
+    public Guid Id { get; set; }
+    public required string TenantId { get; set; }
+    public required string Name { get; set; }
+    public required byte[] KeyHash { get; set; }
+    public required string KeyDisplayPrefix { get; set; }
+    public string? CreatedBy { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    /// <summary>Updated at most once a minute per server (when the key is looked up after its cache entry expires).</summary>
+    public DateTimeOffset? LastUsedAt { get; set; }
+    public DateTimeOffset? RevokedAt { get; set; }
+}
+
 /// <summary>An enrolled agent (one per host and tenant, keyed by machine id).</summary>
 public sealed class Agent
 {

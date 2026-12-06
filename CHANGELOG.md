@@ -24,7 +24,9 @@ ingested over OpenTelemetry and sized for a single 2 vCPU / 4 GB VM.
   arm64, `SHA256SUMS`, and `install-agent.sh`, which picks the right package,
   verifies its checksum, configures the agent, enrolls it and starts it.
 - **Server** (ASP.NET Core, .NET 10): OTLP metrics and logs over HTTP
-  (protobuf and JSON, gzip) and gRPC, with per-agent keys, request limits,
+  (protobuf and JSON, gzip) and gRPC, with per-agent keys and API keys for
+  OpenTelemetry SDKs and Collectors (Administration > API keys, or the
+  `ingest-keys` CLI), request limits,
   partial success and deduplication of retried batches; ClickHouse storage with
   15-day metric and 7-day log retention; PostgreSQL for users, agents and alerts.
 - **Dashboard**: host list with status and latest values; per-host charts for

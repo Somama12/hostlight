@@ -16,7 +16,7 @@ public sealed class OtlpGrpcLogsService(AgentAuthenticator auth, LogsIngestor in
         ArgumentNullException.ThrowIfNull(context);
         var principal = await auth.AuthenticateAsync(context.RequestHeaders.GetValue("authorization"), context.CancellationToken).ConfigureAwait(false)
             ?? throw new RpcException(new Status(StatusCode.Unauthenticated, "A valid agent key is required (authorization: Bearer ...)."));
-        var token = $"{principal.AgentId:N}-sha256-{Convert.ToHexStringLower(SHA256.HashData(request.ToByteArray()))}";
+        var token = $"{principal.Id:N}-sha256-{Convert.ToHexStringLower(SHA256.HashData(request.ToByteArray()))}";
         IngestResult result;
         try
         {

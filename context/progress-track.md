@@ -158,7 +158,7 @@ All results below are from runs on 2026-12-05 in the cloud workspace (Ubuntu
   - `govulncheck` could not run in the cloud workspace (vuln.go.dev blocked);
     it runs in CI. `dotnet list package --vulnerable`: none found.
 - [ ] Load test: ingestion throughput against targets in `system-design.md` section 13
-- [ ] Ingest keys for OTel SDKs and Collectors (only agent keys exist) - moves to M2
+- [x] Ingest keys for OTel SDKs and Collectors (only agent keys exist) - built in M5
 - [ ] Histogram metric types (refused with partial success for now) - M3 per ADR-003
 - [ ] Agent packages (.deb, .rpm) and install script - M5 as planned
 - [ ] Agent tested on a second distribution and on arm64 hardware (arm64 is only cross-compiled)
@@ -233,7 +233,7 @@ All results from runs on 2026-12-05 in the cloud workspace (Ubuntu 24.04,
       measured scale (system-design.md 4.3)
 - [ ] OpenAPI document for the REST API
 - [ ] Run on an actual 2 vCPU / 4 GB VM and the 7-day stability run
-- [ ] Ingest keys for OTel SDKs and Collectors (carried over from M1)
+- [x] Ingest keys for OTel SDKs and Collectors (carried over from M1; built in M5)
 - [ ] Dashboard verified on Safari and Firefox (only Chromium tested)
 
 ## M2.1 - User accounts and sign-in
@@ -411,6 +411,11 @@ Status: in progress (2026-12-06). Benchmarks paused at the maintainer's request
       (0 missing, 0 duplicates), including ClickHouse stopped 30 s, server
       killed and PostgreSQL stopped. Not run on the 2-vCPU VM; no published
       numbers.
+- [x] API keys (ingest keys, `hlik_`) for OpenTelemetry SDKs and Collectors:
+      admin page **Administration > API keys**, `ingest-keys` CLI, write-only,
+      a sent `hostlight.agent.id` is dropped. Guide:
+      `docs/deployment/opentelemetry.md`. Tests: 4 integration, 2 web.
+      Metrics from keys are stored but not charted yet (dashboard is per agent host).
 - [ ] Performance tests against targets on the 2 vCPU / 4 GB VM (paused)
 - [ ] Code of Conduct contact (maintainer)
 - [ ] ADR-018 review (maintainer)
@@ -442,4 +447,4 @@ Status: in progress (2026-12-06). Benchmarks paused at the maintainer's request
 - 2026-12-06: M2.1 user accounts merged (PR #11); M4 alerting built and verified ahead of M3.
 - 2026-12-06: M3 logs built and verified: file and journald collection, search, live tail (ADR-018 proposed).
 - 2026-12-06: M5 release readiness: security fixes merged (PR #15), packages, installer, backup and
-  restore, docs; benchmark suite built, runs paused.
+  restore, docs; benchmark suite built, runs paused. API keys for OpenTelemetry SDKs and Collectors.

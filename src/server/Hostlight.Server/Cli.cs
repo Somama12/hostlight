@@ -15,13 +15,16 @@ internal static class Cli
             hostlight-server enrollment-token create [--ttl 24h] [--max-uses N] [--description TEXT]
             hostlight-server agents list
             hostlight-server agents revoke <agent-id>
+            hostlight-server ingest-keys list
+            hostlight-server ingest-keys create <name>         Key for OpenTelemetry SDKs and Collectors (printed once)
+            hostlight-server ingest-keys revoke <key-id>
             hostlight-server users list
             hostlight-server users create <user-name> [--role admin|viewer] [--display-name TEXT]   (password on stdin)
             hostlight-server users reset-password <user-name>                                     (password on stdin)
         """;
 
     public static bool IsCommand(string[] args) =>
-        args.Length > 0 && args[0] is "migrate" or "enrollment-token" or "agents" or "users" or "help" or "--help";
+        args.Length > 0 && args[0] is "migrate" or "enrollment-token" or "agents" or "ingest-keys" or "users" or "help" or "--help";
 
     public static async Task<int> RunAsync(string[] args, IServiceProvider services, TextWriter stdout, TextWriter stderr, TextReader? stdin = null)
     {
@@ -47,6 +50,42 @@ internal static class Cli
                         }
                     }
                     await stdout.WriteLineAsync($"Agent {id} revoked. Its key stops working within {AgentAuthenticator.ValidTtl.TotalSeconds:0} s.").ConfigureAwait(false);
+                    return 0;
+                case ["ingest-keys", "list"]:
+                    await using (var scope = services.CreateAsyncScope())
+                    {
+                        var keys = await scope.ServiceProvider.GetRequiredService<IngestKeyService>().ListAsync().ConfigureAwait(false);
+                        await stdout.WriteLineAsync($"{"KEY ID",-36}  {"NAME",-32}  {"PREFIX",-12}  {"LAST USED (UTC)",-20}  STATUS").ConfigureAwait(false);
+                        foreach (var k in keys)
+                        {
+                            var used = k.LastUsedAt?.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) ?? "never";
+                            await stdout.WriteLineAsync($"{k.Id,-36}  {Trim(k.Name, 32),-32}  {k.KeyPrefix,-12}  {used,-20}  {(k.RevokedAt is null ? "active" : "revoked")}").ConfigureAwait(false);
+                        }
+                    }
+                    return 0;
+                case ["ingest-keys", "create", var keyName]:
+                    await using (var scope = services.CreateAsyncScope())
+                    {
+                        var (created, problem) = await scope.ServiceProvider.GetRequiredService<IngestKeyService>().CreateAsync(keyName, "cli").ConfigureAwait(false);
+                        if (created is null)
+                        {
+                            await stderr.WriteLineAsync(problem).ConfigureAwait(false);
+                            return 2;
+                        }
+                        await stdout.WriteLineAsync($"Ingest key {created.Key.Id} created. Send it as 'Authorization: Bearer <key>'. It is shown only once.").ConfigureAwait(false);
+                        await stdout.WriteLineAsync(created.Secret).ConfigureAwait(false);
+                    }
+                    return 0;
+                case ["ingest-keys", "revoke", var keyId]:
+                    await using (var scope = services.CreateAsyncScope())
+                    {
+                        if (!Guid.TryParse(keyId, out var guid) || !await scope.ServiceProvider.GetRequiredService<IngestKeyService>().RevokeAsync(guid).ConfigureAwait(false))
+                        {
+                            await stderr.WriteLineAsync($"No ingest key with id {keyId}.").ConfigureAwait(false);
+                            return 1;
+                        }
+                    }
+                    await stdout.WriteLineAsync($"Ingest key {keyId} revoked. Other servers stop accepting it within {AgentAuthenticator.ValidTtl.TotalSeconds:0} s.").ConfigureAwait(false);
                     return 0;
                 case ["users", "list"]:
                     return await ListUsersAsync(services, stdout).ConfigureAwait(false);

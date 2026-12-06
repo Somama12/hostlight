@@ -122,6 +122,27 @@ export interface UserListResponse {
   users: User[];
 }
 
+/** An ingest key for OpenTelemetry SDKs and Collectors (GET /api/v1/ingest-keys). The secret is never listed. */
+export interface IngestKey {
+  id: string;
+  name: string;
+  key_prefix: string;
+  created_by: string | null;
+  created_at: string;
+  last_used_at: string | null;
+  revoked_at: string | null;
+}
+
+export interface IngestKeyListResponse {
+  keys: IngestKey[];
+}
+
+/** Returned once by POST /api/v1/ingest-keys. */
+export interface CreatedIngestKey {
+  key: IngestKey;
+  secret: string;
+}
+
 // ---------------------------------------------------------------- alerting (ADR-017)
 
 export type Severity = 'critical' | 'warning' | 'info';
