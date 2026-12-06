@@ -1,5 +1,5 @@
 [Unit]
-Description=Hostlight agent (host metrics over OTLP)
+Description=Hostlight agent (host metrics and logs over OTLP)
 Documentation=https://github.com/somama12/hostlight
 Wants=network-online.target
 After=network-online.target
@@ -15,9 +15,13 @@ RestartSec=5
 TimeoutStopSec=20
 StateDirectory=hostlight
 StateDirectoryMode=0700
+# Log collection: adm can read /var/log on Debian and Ubuntu, systemd-journal can
+# read the whole journal. Remove what you do not collect.
+SupplementaryGroups=adm systemd-journal
 
-# Hardening: the agent only reads /proc, /sys and mount points, and writes its
-# state directory.
+# Hardening: the agent only reads /proc, /sys, mount points and the log files
+# and journal it is configured for, runs journalctl, and writes its state
+# directory (credentials, log spool and checkpoints).
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=read-only

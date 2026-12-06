@@ -28,13 +28,23 @@ type Stats struct {
 	RejectedPoints atomic.Uint64 // points the server refused permanently
 }
 
-// Sender delivers buffered batches to an OTLP/HTTP endpoint.
+// Queue holds batches waiting to be sent: the in-memory Buffer for metrics, a disk
+// spool for logs. Peek returns the oldest batch; Remove deletes it once delivered
+// or refused for good.
+type Queue interface {
+	Peek() (Batch, bool)
+	Remove(id string)
+	Ready() <-chan struct{}
+	Len() int
+}
+
+// Sender delivers queued batches to an OTLP/HTTP endpoint.
 type Sender struct {
-	URL       string // full URL of the metrics endpoint, e.g. https://host/v1/metrics
+	URL       string // full URL of the endpoint, e.g. https://host/v1/metrics
 	Key       func() string
 	UserAgent string
 	Client    *http.Client
-	Buffer    *Buffer
+	Buffer    Queue
 	Log       *slog.Logger
 	Stats     *Stats
 
@@ -101,8 +111,7 @@ func (s *Sender) Flush(ctx context.Context) int {
 			break
 		}
 	}
-	n, _, _ := s.Buffer.Stats()
-	return n
+	return s.Buffer.Len()
 }
 
 func (s *Sender) defaults() {
@@ -223,6 +232,7 @@ var ErrNoKey = errors.New("no agent key")
 // parsePartialSuccess decodes ExportMetricsServiceResponse.partial_success
 // (field 1: rejected_data_points int64 = 1, error_message string = 2) with
 // protowire, so the agent does not depend on the gRPC collector package.
+// ExportLogsServiceResponse has the same layout (rejected_log_records).
 func parsePartialSuccess(b []byte) (rejected int64, msg string) {
 	for len(b) > 0 {
 		num, typ, n := protowire.ConsumeTag(b)

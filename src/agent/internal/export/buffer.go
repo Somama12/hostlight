@@ -72,6 +72,13 @@ func (q *Buffer) Remove(id string) {
 	}
 }
 
+// Len returns the number of buffered batches.
+func (q *Buffer) Len() int {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return len(q.items)
+}
+
 // Stats returns the number of batches and bytes buffered and the total points dropped.
 func (q *Buffer) Stats() (batches, bytes int, dropped uint64) {
 	q.mu.Lock()
