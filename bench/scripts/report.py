@@ -196,8 +196,10 @@ def fmt(x, unit=""):
 def markdown(res):
     e = res["environment"]
     gib = fmt(round((e.get('memory_bytes') or 0) / 2**30, 2))
-    machine = (f"Machine: {e.get('vcpus')} vCPU ({e.get('cpu_model')}), {gib} GiB RAM, "
-               f"{e.get('os')}, kernel {e.get('kernel')}, Docker {e.get('docker')}")
+    machine = (
+        f"Machine: {e.get('vcpus')} vCPU ({e.get('cpu_model')}), {gib} GiB RAM, "
+        f"{e.get('os')}, kernel {e.get('kernel')}, Docker {e.get('docker')}"
+    )
     if e.get("azure_vm_size"):
         machine += f", Azure size {e['azure_vm_size']}"
     machine += f". Commit `{(e.get('git_commit') or '')[:12]}`."
@@ -208,9 +210,11 @@ def markdown(res):
                   "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
         for name, i in res["ingest"].items():
             lat = i.get("request_latency_ms") or {}
-            cells = [name, i["mode"], fmt(i["acked_per_s"]), fmt(i["offered"]), fmt(i["acked"]), fmt(i["rejected"]),
-                     fmt(i["gave_up"]), fmt(i["stored_rows"]), fmt(i["missing"]), fmt(i["duplicates"]),
-                     fmt(lat.get("p50")), fmt(lat.get("p95")), fmt(lat.get("p99")), fmt(i["failed_attempts"])]
+            cells = [
+                name, i["mode"], fmt(i["acked_per_s"]), fmt(i["offered"]), fmt(i["acked"]), fmt(i["rejected"]),
+                fmt(i["gave_up"]), fmt(i["stored_rows"]), fmt(i["missing"]), fmt(i["duplicates"]),
+                fmt(lat.get("p50")), fmt(lat.get("p95")), fmt(lat.get("p99")), fmt(i["failed_attempts"]),
+            ]
             lines.append("| " + " | ".join(cells) + " |")
         lines.append("")
     if res["query"]:
