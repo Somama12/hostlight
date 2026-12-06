@@ -165,10 +165,10 @@ public sealed partial class UserService(HostlightDbContext db, TimeProvider time
         var hash = Secrets.Hash(token!);
         return await Guard(async () =>
         {
-            var row = await (from s in db.UserSessions
-                             join u in db.Users on s.UserId equals u.Id
-                             where s.TokenHash == hash && s.TenantId == Tenants.Default && s.RevokedAt == null
-                             select new { s.Id, s.LastSeenAt, s.ExpiresAt, User = u }).SingleOrDefaultAsync(ct).ConfigureAwait(false);
+            var row = await db.UserSessions
+                .Where(s => s.TokenHash == hash && s.TenantId == Tenants.Default && s.RevokedAt == null)
+                .Join(db.Users, s => s.UserId, u => u.Id, (s, u) => new { s.Id, s.LastSeenAt, s.ExpiresAt, User = u })
+                .SingleOrDefaultAsync(ct).ConfigureAwait(false);
             var now = time.GetUtcNow();
             if (row is null || now >= row.ExpiresAt || now - row.LastSeenAt >= Options.SessionIdleTimeout)
             {
