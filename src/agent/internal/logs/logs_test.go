@@ -455,8 +455,8 @@ func TestJournalSourcePinsTheEndToACursorOnFirstStart(t *testing.T) {
 	body := fmt.Sprintf(`#!/bin/sh
 echo "$@" >> %s
 case "$*" in
-  *--lines=1*) echo '{"__CURSOR":"tail","MESSAGE":"old","PRIORITY":"6"}' ;;
-  *) echo '{"__CURSOR":"c1","MESSAGE":"new","PRIORITY":"6"}'; sleep 5 ;;
+*--lines=1*) echo '{"__CURSOR":"tail","MESSAGE":"old","PRIORITY":"6"}' ;;
+*) echo '{"__CURSOR":"c1","MESSAGE":"new","PRIORITY":"6"}'; sleep 5 ;;
 esac
 `, argsFile)
 	if err := os.WriteFile(script, []byte(body), 0o700); err != nil {

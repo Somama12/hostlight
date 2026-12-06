@@ -117,7 +117,7 @@ public sealed class LogsTests(Databases db) : IAsyncLifetime
 
         var rows = await _app.QueryAsync("""
             SELECT host_id, host_name, service_name, source, severity_number, severity_text, attributes['http.status'], resource['hostlight.agent.id'],
-                   toUnixTimestamp64Nano(ts) % 1000
+                    toUnixTimestamp64Nano(ts) % 1000
             FROM logs WHERE body LIKE 'store-1%' ORDER BY service_name DESC FORMAT TSV
             """);
         var lines = rows.TrimEnd('\n').Split('\n');

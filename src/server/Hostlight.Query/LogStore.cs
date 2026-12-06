@@ -161,9 +161,9 @@ public sealed class ClickHouseLogStore(ClickHouseClient client) : ILogStore
         p["step"] = ((long)window.Step.TotalSeconds).ToString(CultureInfo.InvariantCulture);
         var rows = await client.QueryRowsAsync($$"""
             SELECT toUnixTimestamp(toStartOfInterval(ts, toIntervalSecond({step:UInt32}))) AS b,
-                   multiIf(severity_number >= 21, 'fatal', severity_number >= 17, 'error', severity_number >= 13, 'warn',
-                           severity_number >= 9, 'info', severity_number >= 5, 'debug', severity_number >= 1, 'trace', 'unknown') AS lvl,
-                   count()
+                    multiIf(severity_number >= 21, 'fatal', severity_number >= 17, 'error', severity_number >= 13, 'warn',
+                            severity_number >= 9, 'info', severity_number >= 5, 'debug', severity_number >= 1, 'trace', 'unknown') AS lvl,
+                    count()
             FROM logs WHERE {{where}}
             GROUP BY b, lvl
             """, p, Settings, ct).ConfigureAwait(false);
