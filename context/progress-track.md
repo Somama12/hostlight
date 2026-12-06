@@ -421,6 +421,10 @@ Status: in progress (2026-12-06). Benchmarks paused at the maintainer's request
       page **Administration > Audit log**, `GET /api/v1/audit-events`, pruned
       after `Audit:RetentionDays` (365). Tests: 2 integration (incl. no secrets
       in entries), 2 web.
+- [x] Log retention in the UI (**Administration > Data retention**), with storage
+      used per table; saved in PostgreSQL `settings`, overrides
+      `Logs:RetentionDays`, applied on save and on start. Tests: 1 integration
+      (TTL, restart, audit), 2 web.
 - [ ] Performance tests against targets on the 2 vCPU / 4 GB VM (paused)
 - [ ] Code of Conduct contact (maintainer)
 - [ ] ADR-018 review (maintainer)
@@ -452,4 +456,4 @@ Status: in progress (2026-12-06). Benchmarks paused at the maintainer's request
 - 2026-12-06: M2.1 user accounts merged (PR #11); M4 alerting built and verified ahead of M3.
 - 2026-12-06: M3 logs built and verified: file and journald collection, search, live tail (ADR-018 proposed).
 - 2026-12-06: M5 release readiness: security fixes merged (PR #15), packages, installer, backup and
-  restore, docs; benchmark suite built, runs paused. API keys for OpenTelemetry SDKs and Collectors. Audit log.
+  restore, docs; benchmark suite built, runs paused. API keys for OpenTelemetry SDKs and Collectors. Audit log. Log retention in the UI.

@@ -22,6 +22,7 @@ import type {
   UserListResponse,
   IngestKeyListResponse,
   AuditEventsResponse,
+  RetentionSettings,
   CreatedIngestKey,
 } from './types';
 
@@ -118,6 +119,12 @@ export const api = {
   },
   deleteUser(id: string) {
     return request<void>(`/api/v1/users/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  },
+  retention(signal?: AbortSignal) {
+    return getJson<RetentionSettings>('/api/v1/settings/retention', signal);
+  },
+  setRetention(body: { logs_days: number }) {
+    return request<RetentionSettings>('/api/v1/settings/retention', { method: 'PUT', body });
   },
   auditEvents(params: { cursor?: string | null; action?: string; limit?: number }, signal?: AbortSignal) {
     const q = new URLSearchParams({ limit: String(params.limit ?? 100) });

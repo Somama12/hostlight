@@ -32,6 +32,7 @@ builder.Services.AddHostlightClickHouse(config);
 builder.Services.AddScoped<AgentService>();
 builder.Services.AddScoped<IngestKeyService>();
 builder.Services.AddHostlightAudit();
+builder.Services.AddScoped<RetentionSettings>();
 builder.Services.AddSingleton<AgentAuthenticator>();
 builder.Services.AddScoped<IHostInventory, HostInventory>();
 builder.Services.AddHostlightIdentity(config);
@@ -87,6 +88,7 @@ app.MapAgentEndpoints();
 app.MapIdentityEndpoints();
 app.MapIngestKeyEndpoints();
 app.MapAuditEndpoints();
+app.MapRetentionEndpoints();
 // The read API needs a signed-in user; agent and OTLP endpoints keep their agent-key auth (ADR-016).
 app.MapGroup("").RequireAuthorization(AuthPolicies.Viewer).MapQueryEndpoints();
 app.MapGroup("").RequireAuthorization(AuthPolicies.Viewer).MapLogEndpoints();

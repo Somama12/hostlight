@@ -156,6 +156,18 @@ export interface AuditEventsResponse {
   next_cursor: string | null;
 }
 
+/** GET/PUT /api/v1/settings/retention (admin). */
+export interface RetentionSettings {
+  logs_days: number;
+  logs_days_source: 'ui' | 'config';
+  logs_days_updated_at: string | null;
+  logs_days_updated_by: string | null;
+  metrics_days: number;
+  alert_history_days: number;
+  audit_days: number;
+  storage: { table: string; rows: number; bytes_on_disk: number }[];
+}
+
 /** Returned once by POST /api/v1/ingest-keys. */
 export interface CreatedIngestKey {
   key: IngestKey;

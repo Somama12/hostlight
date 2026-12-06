@@ -17,6 +17,7 @@ public sealed class HostlightDbContext(DbContextOptions<HostlightDbContext> opti
     public DbSet<NotificationDelivery> NotificationDeliveries => Set<NotificationDelivery>();
     public DbSet<AlertSilence> AlertSilences => Set<AlertSilence>();
     public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
+    public DbSet<Setting> Settings => Set<Setting>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -60,6 +61,15 @@ public sealed class HostlightDbContext(DbContextOptions<HostlightDbContext> opti
             e.Property(x => x.KeyDisplayPrefix).HasMaxLength(32);
             e.Property(x => x.CreatedBy).HasMaxLength(64);
             e.HasIndex(x => x.KeyHash).IsUnique();
+        });
+        modelBuilder.Entity<Setting>(e =>
+        {
+            e.ToTable("settings");
+            e.HasKey(x => new { x.TenantId, x.Key });
+            e.Property(x => x.TenantId).HasMaxLength(64);
+            e.Property(x => x.Key).HasMaxLength(64);
+            e.Property(x => x.Value).HasMaxLength(1024);
+            e.Property(x => x.UpdatedBy).HasMaxLength(128);
         });
         modelBuilder.Entity<AuditEvent>(e =>
         {

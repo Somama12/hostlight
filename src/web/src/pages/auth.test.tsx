@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { AuditEvent, IngestKey, SessionResponse, User } from '../api/types';
+import type { AuditEvent, IngestKey, RetentionSettings, SessionResponse, User } from '../api/types';
 import { safeRedirect, passwordProblem } from '../lib/session';
 import { jsonResponse, renderAt } from '../test/render';
 
@@ -304,6 +304,62 @@ describe('audit log', () => {
     await user.selectOptions(screen.getByLabelText('Show'), 'user');
     await waitFor(() => expect(screen.getByTestId('audit-table')).toHaveTextContent('Deleted user bob'));
     expect(calls.some((c) => c.url.includes('action=user'))).toBe(true);
+  });
+});
+
+describe('data retention', () => {
+  const settings: RetentionSettings = {
+    logs_days: 7,
+    logs_days_source: 'config',
+    logs_days_updated_at: null,
+    logs_days_updated_by: null,
+    metrics_days: 15,
+    alert_history_days: 30,
+    audit_days: 365,
+    storage: [
+      { table: 'logs', rows: 1200, bytes_on_disk: 2048 },
+      { table: 'metric_samples', rows: 0, bytes_on_disk: 0 },
+    ],
+  };
+
+  it('shows the current settings and saves a new log retention with a warning when shorter', async () => {
+    const calls = mockApi({
+      'GET /api/v1/auth/session': session({ user: admin }),
+      'GET /api/v1/settings/retention': () => jsonResponse(settings),
+      'PUT /api/v1/settings/retention': (init) => {
+        const body = JSON.parse(String(init!.body));
+        return jsonResponse({ ...settings, logs_days: body.logs_days, logs_days_source: 'ui', logs_days_updated_by: 'ada', logs_days_updated_at: new Date().toISOString() });
+      },
+    });
+    renderAt('/settings/retention');
+    const input = await screen.findByLabelText('Keep logs for (days)');
+    expect(input).toHaveValue(7);
+    expect(screen.getByText(/from the server configuration/)).toBeInTheDocument();
+    expect(screen.getByTestId('fixed-retention')).toHaveTextContent('15 days');
+    expect(screen.getByTestId('storage-table')).toHaveTextContent('Log records');
+    const save = screen.getByRole('button', { name: 'Save' });
+    expect(save).toBeDisabled();
+
+    const user = userEvent.setup();
+    await user.clear(input);
+    await user.type(input, '400');
+    expect(screen.getByText(/from 1 to 365/)).toBeInTheDocument();
+    expect(save).toBeDisabled();
+
+    await user.clear(input);
+    await user.type(input, '3');
+    expect(screen.getByRole('alert')).toHaveTextContent('older than 3 days will be deleted');
+    await user.click(save);
+    expect(await screen.findByText('Logs are now kept for 3 days.')).toBeInTheDocument();
+    expect(JSON.parse(String(calls.find((c) => c.method === 'PUT')!.init!.body))).toEqual({ logs_days: 3 });
+    expect(screen.getByText(/Set to 3 by ada/)).toBeInTheDocument();
+  });
+
+  it('is hidden from viewers', async () => {
+    mockApi({ 'GET /api/v1/auth/session': session({ user: viewer }), 'GET /api/v1/hosts': emptyHosts });
+    const { router } = renderAt('/settings/retention');
+    expect(await screen.findByTestId('no-hosts')).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/hosts');
   });
 });
 

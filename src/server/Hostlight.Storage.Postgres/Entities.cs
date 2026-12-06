@@ -33,6 +33,16 @@ public sealed class IngestKey
     public DateTimeOffset? RevokedAt { get; set; }
 }
 
+/// <summary>A server setting changed in the web UI (overrides the configuration value of the same meaning).</summary>
+public sealed class Setting
+{
+    public required string TenantId { get; set; }
+    public required string Key { get; set; }
+    public required string Value { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
+    public string? UpdatedBy { get; set; }
+}
+
 /// <summary>An audit log entry (append-only; pruned after Audit:RetentionDays).</summary>
 public sealed class AuditEvent
 {

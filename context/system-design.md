@@ -418,7 +418,7 @@ error) and `alert_silences`. Planned core entities:
 `environments`, `agents` (id, host identity, version, last_heartbeat, key hash,
 environment), `enrollment_tokens` (hash, expiry, max uses), `dashboards`
 (JSON layout with schema version), `notification_channels` (config, secrets
-encrypted at rest), `alert_rules`, `alert_states`, `alert_events`, `audit_events` (built in M5).
+encrypted at rest), `alert_rules`, `alert_states`, `alert_events`, `audit_events` and `settings` (built in M5).
 
 ## 7. Agent registration and identity
 
@@ -1061,7 +1061,11 @@ ClickHouse replication/sharding.
     wildcards escaped). Paging is a keyset cursor on (time, record id).
   * **Retention** is `Logs:RetentionDays` (default 7, 1 to 365), applied at
     start-up with `ALTER TABLE ... MODIFY TTL`; whole daily partitions are dropped.
-    A UI setting is left for later.
+    Since M5 an admin can change it under **Administration > Data retention**
+    (`PUT /api/v1/settings/retention`): the value is applied to ClickHouse first,
+    then saved in the PostgreSQL `settings` table, where it overrides the
+    configuration on every start. Metric retention stays fixed at 15 days
+    (the dashboard's longest range depends on it).
   * **Live tail in-process, over server-sent events.** Ingestion publishes rows
     after the durable write to a hub; each subscriber filters in memory with the
     same rules as search (unit-tested for parity) and has a bounded queue. SSE

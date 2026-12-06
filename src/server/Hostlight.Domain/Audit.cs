@@ -48,4 +48,5 @@ public static class AuditActions
     public const string ChannelTested = "channel.tested";
     public const string SilenceCreated = "silence.created";
     public const string SilenceEnded = "silence.ended";
+    public const string SettingChanged = "setting.changed";
 }

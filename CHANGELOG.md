@@ -28,7 +28,8 @@ ingested over OpenTelemetry and sized for a single 2 vCPU / 4 GB VM.
   OpenTelemetry SDKs and Collectors (Administration > API keys, or the
   `ingest-keys` CLI), request limits,
   partial success and deduplication of retried batches; ClickHouse storage with
-  15-day metric and 7-day log retention; PostgreSQL for users, agents and alerts.
+  15-day metric and 7-day log retention (log retention can be changed under
+  Administration > Data retention); PostgreSQL for users, agents and alerts.
 - **Audit log**: sign-ins (including failures), user, API key, agent and
   alerting changes with actor, address and target, under Administration >
   Audit log and `GET /api/v1/audit-events`; kept 365 days by default.
