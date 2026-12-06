@@ -35,7 +35,8 @@ ingested over OpenTelemetry and sized for a single 2 vCPU / 4 GB VM.
   Audit log and `GET /api/v1/audit-events`; kept 365 days by default.
 - **Dashboard**: host list with status and latest values; per-host charts for
   CPU, load, memory, swap, disks, file systems and network from 15 minutes to
-  7 days; log search with filters, volume chart and live tail.
+  7 days; log search with filters, volume chart and live tail. JSON log lines
+  are parsed into message, level and searchable fields (`@http.status:502`).
 - **Accounts**: first-run administrator setup with a one-time code from the
   server log, admin and viewer roles, sign-in rate limit and account lockout,
   server-side sessions, command-line user management.

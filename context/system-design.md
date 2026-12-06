@@ -1059,6 +1059,14 @@ ClickHouse replication/sharding.
     phrases, `-exclusions`, `host:`, `service:`, `source:`, `level:` and
     `@attribute:value`; everything becomes server-side parameters (LIKE
     wildcards escaped). Paging is a keyset cursor on (time, record id).
+  * **JSON lines** (M5): the server parses a string body that is one JSON
+    object (`Ingestion:ParseJsonLogs`, default on). The message key (`message`,
+    `msg`, `@m`, `@mt`, `log`) becomes the body; the level key (`level`,
+    `severity`, `lvl`, `@l`, `log.level`, `levelname`, `loglevel`; pino numbers)
+    sets the severity for agent-collected lines (an SDK's explicit severity is
+    kept); other fields become attributes, nested objects flattened with dots,
+    within the attribute limits. Record attributes win over line fields. Parsing
+    is on the server so agents stay simple and old agents benefit.
   * **Retention** is `Logs:RetentionDays` (default 7, 1 to 365), applied at
     start-up with `ALTER TABLE ... MODIFY TTL`; whole daily partitions are dropped.
     Since M5 an admin can change it under **Administration > Data retention**

@@ -349,6 +349,24 @@ public sealed class LogsTests(Databases db) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Json_lines_are_searchable_by_their_fields()
+    {
+        var (_, key) = await _app.EnrollAsync("machine-logs-json", "logs-json");
+        var marker = "jsonmark" + Guid.NewGuid().ToString("N")[..8];
+        await SendAsync(key, Request("logs-json",
+            new Line($$"""{"level":"error","msg":"{{marker}} payment failed","http":{"status":502},"order_id":"A-17"}""", Service: "shop"),
+            new Line($$"""{"level":"info","msg":"{{marker}} payment ok","http":{"status":200},"order_id":"A-18"}""", Service: "shop")));
+        using var viewer = await _app.CreateSignedInClientAsync();
+
+        var errors = await GetAsync(viewer, $"/api/v1/logs?range=1h&q={marker}+%40http.status%3A502");
+        var record = Assert.Single(errors.GetProperty("records").EnumerateArray());
+        Assert.Equal($"{marker} payment failed", record.GetProperty("body").GetString());
+        Assert.Equal("error", record.GetProperty("level").GetString());
+        Assert.Equal(["{marker} payment ok"], Bodies(await GetAsync(viewer, $"/api/v1/logs?range=1h&q={marker}+%40order_id%3AA-18")).Select(b => b.Replace(marker, "{marker}", StringComparison.Ordinal)));
+        Assert.Single(Bodies(await GetAsync(viewer, $"/api/v1/logs?range=1h&q={marker}+level%3Aerror")));
+    }
+
+    [Fact]
     public async Task Retention_setting_changes_the_table_ttl()
     {
         await using var app = new HostlightApp(db, "hostlight_logs_ttl", settings: new Dictionary<string, string> { ["Logs:RetentionDays"] = "3" });

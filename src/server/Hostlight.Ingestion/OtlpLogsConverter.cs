@@ -76,6 +76,27 @@ public static class OtlpLogsConverter
                         attrs["event.name"] = Cut(lr.EventName, limits.MaxLabelValueLength);
                     }
                     var body = OtlpMetricsConverter.Stringify(lr.Body);
+                    var json = limits.ParseJsonLogs && lr.Body?.ValueCase == AnyValue.ValueOneofCase.StringValue && body.Length <= limits.MaxLogBodyLength
+                        ? JsonLogParser.TryParse(body, limits.MaxLabelsPerSeries, limits.MaxLabelNameLength, limits.MaxLabelValueLength)
+                        : null;
+                    if (json is not null)
+                    {
+                        // Attributes sent with the record win over fields of the same name in the line.
+                        foreach (var (k, v) in json.Fields)
+                        {
+                            if (attrs.Count >= limits.MaxLabelsPerSeries)
+                            {
+                                cut = true;
+                                break;
+                            }
+                            attrs.TryAdd(k, v);
+                        }
+                        cut |= json.Cut;
+                        if (json.Message is not null)
+                        {
+                            body = json.Message;
+                        }
+                    }
                     if (body.Length > limits.MaxLogBodyLength)
                     {
                         body = body[..limits.MaxLogBodyLength];
@@ -90,6 +111,13 @@ public static class OtlpLogsConverter
                     var severityText = !string.IsNullOrWhiteSpace(lr.SeverityText)
                         ? Cut(lr.SeverityText.Trim(), 32)
                         : severity > 0 ? LogSeverity.LevelOf(severity).ToUpperInvariant() : "";
+                    if (json is { Severity: > 0 } && (severity == 0 || attrs.ContainsKey(FilePathAttribute) || attrs.ContainsKey(SourceAttribute)))
+                    {
+                        // The line's own level field is more reliable than the agent's guess from the text;
+                        // a severity an SDK set explicitly is kept.
+                        severity = json.Severity;
+                        severityText = Cut(json.SeverityText ?? "", 32);
+                    }
                     var source = attrs.GetValueOrDefault(FilePathAttribute) is { Length: > 0 } path ? path
                         : attrs.GetValueOrDefault(SourceAttribute) is { Length: > 0 } src ? src
                         : DefaultSource;

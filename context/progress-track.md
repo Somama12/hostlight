@@ -55,7 +55,8 @@ Last updated: 2026-12-06 (M5)
    grouping of several alerts into one message. Back up `HOSTLIGHT_SECRET_KEY`:
    without it, stored channel secrets cannot be decrypted.
 8. **Logs (M3):** ADR-018 proposed, needs the maintainer's review. Still missing:
-   retention in the UI, JSON line parsing, log alerts, a load test on the target VM.
+   log alerts, a load test on the target VM (retention in the UI and JSON line
+   parsing built in M5).
 
 ## M0 - Project foundation
 
@@ -312,7 +313,7 @@ ADR-018 **proposed**, waiting for the maintainer's review.
       with pause and resume; link from the host page
 - [x] Viewer role can read logs; agents can only write them (ADR-016)
 - [ ] Retention settings in the UI (configuration only for now)
-- [ ] Parsing structured (JSON) log lines into attributes
+- [x] Parsing structured (JSON) log lines into attributes (M5)
 - [ ] Alerts on log queries
 - [ ] Load test of ingestion on the 2 vCPU / 4 GB target
 - [ ] Live tail across several server replicas (single server today)
@@ -425,6 +426,11 @@ Status: in progress (2026-12-06). Benchmarks paused at the maintainer's request
       used per table; saved in PostgreSQL `settings`, overrides
       `Logs:RetentionDays`, applied on save and on start. Tests: 1 integration
       (TTL, restart, audit), 2 web.
+- [x] JSON log lines: a body that is one JSON object becomes message
+      (`message`, `msg`, `@m`, `log`), level (`level`, `severity`, `@l`,
+      `levelname`, pino numbers) and flattened attributes (`http.status`),
+      searchable with `@field:value`. Server side, `Ingestion:ParseJsonLogs`
+      (default on). Tests: 11 unit, 1 integration.
 - [ ] Performance tests against targets on the 2 vCPU / 4 GB VM (paused)
 - [ ] Code of Conduct contact (maintainer)
 - [ ] ADR-018 review (maintainer)
@@ -456,4 +462,4 @@ Status: in progress (2026-12-06). Benchmarks paused at the maintainer's request
 - 2026-12-06: M2.1 user accounts merged (PR #11); M4 alerting built and verified ahead of M3.
 - 2026-12-06: M3 logs built and verified: file and journald collection, search, live tail (ADR-018 proposed).
 - 2026-12-06: M5 release readiness: security fixes merged (PR #15), packages, installer, backup and
-  restore, docs; benchmark suite built, runs paused. API keys for OpenTelemetry SDKs and Collectors. Audit log. Log retention in the UI.
+  restore, docs; benchmark suite built, runs paused. API keys for OpenTelemetry SDKs and Collectors. Audit log. Log retention in the UI. JSON log parsing.
