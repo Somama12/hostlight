@@ -49,3 +49,4 @@ test-results/
 .data/
 *.log
 /bench/out/
+__pycache__/
