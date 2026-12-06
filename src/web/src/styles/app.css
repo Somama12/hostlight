@@ -1188,7 +1188,7 @@ fieldset.form-grid {
   border-radius: 2px;
   margin-right: 2px;
 }
-.level-bg-fatal { background: #ff7b72; }
+.level-bg-fatal { background: var(--color-error); }
 .level-bg-error { background: var(--color-error); }
 .level-bg-warn { background: var(--color-warn); }
 .level-bg-info { background: var(--color-info); }
@@ -1252,7 +1252,7 @@ fieldset.form-grid {
   text-transform: uppercase;
   letter-spacing: 0.02em;
 }
-.level-fatal { color: #ff7b72; }
+.level-fatal { color: var(--color-error); font-weight: 700; }
 .level-error { color: var(--color-error); }
 .level-warn { color: var(--color-warn); }
 .level-info { color: var(--color-info); }
