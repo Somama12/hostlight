@@ -446,3 +446,45 @@ func attrOf(attrs []metrics.Attr, k string) string {
 	}
 	return ""
 }
+
+func TestJournalSourcePinsTheEndToACursorOnFirstStart(t *testing.T) {
+	dir := t.TempDir()
+	argsFile := filepath.Join(dir, "args")
+	script := filepath.Join(dir, "journalctl")
+	// The position lookup (--lines=1) returns the newest entry; following prints one new entry.
+	body := fmt.Sprintf(`#!/bin/sh
+echo "$@" >> %s
+case "$*" in
+  *--lines=1*) echo '{"__CURSOR":"tail","MESSAGE":"old","PRIORITY":"6"}' ;;
+  *) echo '{"__CURSOR":"c1","MESSAGE":"new","PRIORITY":"6"}'; sleep 5 ;;
+esac
+`, argsFile)
+	if err := os.WriteFile(script, []byte(body), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	out := make(chan []Entry, 10)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	j := &JournalSource{Binary: script, StartAtEnd: true, Out: out, Log: quiet}
+	go j.Run(ctx)
+	var got []Entry
+	for len(got) < 2 {
+		select {
+		case es := <-out:
+			got = append(got, es...)
+		case <-time.After(5 * time.Second):
+			t.Fatal("timeout")
+		}
+	}
+	if got[0].Rec != nil || got[0].Pos.Cursor != "tail" {
+		t.Fatalf("first entry should report the pinned position: %+v", got[0])
+	}
+	if got[1].Rec == nil || got[1].Rec.Body != "new" {
+		t.Fatalf("second entry: %+v", got[1])
+	}
+	args, _ := os.ReadFile(argsFile)
+	lines := strings.Split(strings.TrimSpace(string(args)), "\n")
+	if !strings.Contains(lines[1], "--after-cursor=tail") || strings.Contains(lines[1], "--lines=0") {
+		t.Fatalf("args: %q", lines)
+	}
+}

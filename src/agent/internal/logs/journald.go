@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"os/exec"
@@ -40,6 +41,23 @@ func (j *JournalSource) Run(ctx context.Context) {
 	}
 	if j.Now == nil {
 		j.Now = time.Now
+	}
+	if j.Cursor == "" && j.StartAtEnd {
+		// Pin "the end" to a cursor now and report it as the position, so entries
+		// written while the agent restarts (or before its first record) are not
+		// skipped by a later start at the end.
+		if c, err := j.latestCursor(ctx); err != nil {
+			j.Log.Warn("could not read the journal position; starting with new entries", "error", err)
+		} else {
+			j.Cursor, j.StartAtEnd = c, false
+			if c != "" {
+				select {
+				case j.Out <- []Entry{{Key: JournalKey, Pos: Checkpoint{Cursor: c}}}:
+				case <-ctx.Done():
+					return
+				}
+			}
+		}
 	}
 	delay := time.Second
 	for ctx.Err() == nil {
@@ -83,6 +101,32 @@ func (j *JournalSource) Args() []string {
 		args = append(args, "--unit="+u)
 	}
 	return args
+}
+
+// latestCursor returns the cursor of the newest journal entry, or "" for an
+// empty journal (then reading from the start skips nothing).
+func (j *JournalSource) latestCursor(ctx context.Context) (string, error) {
+	args := []string{"--output=json", "--lines=1", "--all", "--no-pager", "--quiet"}
+	if j.Directory != "" {
+		args = append(args, "--directory="+j.Directory)
+	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, j.Binary, args...).Output()
+	if err != nil {
+		return "", err
+	}
+	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	if lines[0] == "" {
+		return "", nil
+	}
+	var e struct {
+		Cursor string `json:"__CURSOR"`
+	}
+	if err := json.Unmarshal([]byte(lines[len(lines)-1]), &e); err != nil || e.Cursor == "" {
+		return "", fmt.Errorf("unexpected journalctl output: %.200q", lines[len(lines)-1])
+	}
+	return e.Cursor, nil
 }
 
 func (j *JournalSource) follow(ctx context.Context) error {
