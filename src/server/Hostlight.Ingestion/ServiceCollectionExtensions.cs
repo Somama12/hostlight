@@ -10,6 +10,7 @@ public static class ServiceCollectionExtensions
         services.Configure<IngestionOptions>(configuration.GetSection(IngestionOptions.Section));
         services.AddSingleton<IngestionMetrics>();
         services.AddSingleton<MetricsIngestor>();
+        services.AddSingleton<LogsIngestor>();
         services.AddGrpc(o =>
         {
             o.MaxReceiveMessageSize = configuration.GetSection(IngestionOptions.Section).Get<IngestionOptions>()?.MaxDecompressedBytes

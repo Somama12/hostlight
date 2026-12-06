@@ -9,6 +9,8 @@ services:
       Smtp__From: Hostlight e2e <alerts@hostlight.test>
       Alerting__PublicUrl: http://127.0.0.1:8080
       Alerting__EvaluationIntervalSeconds: "5"
+      # Every Playwright test signs in; the limiter itself is covered by integration tests.
+      Auth__RateLimitPerMinute: "200"
       Alerting__DispatchIntervalSeconds: "2"
 
   mailpit:

@@ -22,6 +22,8 @@ internal static class Startup
                     // EF Core takes a migration lock, so concurrent server starts are safe.
                     await scope.ServiceProvider.GetRequiredService<HostlightDbContext>().Database.MigrateAsync(ct).ConfigureAwait(false);
                     await scope.ServiceProvider.GetRequiredService<ClickHouseMigrator>().MigrateAsync(ct).ConfigureAwait(false);
+                    await scope.ServiceProvider.GetRequiredService<LogRetention>().ApplyAsync(
+                        config.GetValue("Logs:RetentionDays", 7), ct).ConfigureAwait(false);
                 }
                 logger.LogInformation("Database schemas are up to date");
                 return;

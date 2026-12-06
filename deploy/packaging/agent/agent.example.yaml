@@ -25,3 +25,22 @@ labels:
 # collectors:
 #   exclude_interfaces: ["lo", "veth*"]
 #   exclude_disks: ["loop*", "ram*", "fd*", "sr*"]
+
+# Log collection (off unless files are listed or journald is enabled). Records
+# wait in a disk spool under state_dir/logs, so restarts and server outages
+# neither lose nor repeat lines.
+# logs:
+#   files:
+#     - paths: ["/var/log/nginx/*.log"]
+#       service: nginx              # default: file name without .log
+#     - paths: ["/var/log/myapp/*.log"]
+#       exclude: ["*debug*"]
+#       start_at: end               # end (default) or beginning, for files present at the first start
+#       multiline_start: '^\d{4}-\d{2}-\d{2}'   # lines not matching join the previous record (stack traces)
+#       attributes:
+#         team: payments
+#   journald:
+#     enabled: true                 # needs journalctl and the systemd-journal group
+#     units: []                     # e.g. ["nginx.service", "ssh.service"]; empty = all
+#     start_at: end
+#   spool_max_bytes: 268435456      # 256 MiB of compressed batches; reading pauses when full

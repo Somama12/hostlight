@@ -1,5 +1,5 @@
 import { Link, useNavigate } from '@tanstack/react-router';
-import { Server } from 'lucide-react';
+import { ScrollText, Server } from 'lucide-react';
 import { ApiError, type TimeseriesQuery } from '../api/client';
 import { useHost, useHosts } from '../api/hooks';
 import type { Host } from '../api/types';
@@ -161,7 +161,12 @@ export function HostDetailPage() {
             </dl>
           )}
         </div>
-        <HostPicker current={hostId} />
+        <div className="page-actions">
+          <Link to="/logs" search={{ host: hostId }} className="button" data-testid="host-logs-link">
+            <ScrollText size={14} aria-hidden /> Logs
+          </Link>
+          <HostPicker current={hostId} />
+        </div>
       </div>
 
       {q.isError && <ErrorCallout error={q.error} onRetry={() => q.refetch()} title="Could not load this host" />}

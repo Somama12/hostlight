@@ -281,3 +281,56 @@ export interface Silence {
   created_at: string;
   active: boolean;
 }
+
+// ---------- Logs (ADR-018) ----------
+
+export type LogLevel = 'trace' | 'debug' | 'info' | 'warn' | 'error' | 'fatal' | 'unknown';
+
+export interface LogRecord {
+  id: string;
+  /** RFC 3339 with nanoseconds. */
+  time: string;
+  observed_time: string;
+  host_id: string;
+  host_name: string;
+  service: string;
+  source: string;
+  level: LogLevel;
+  severity_number: number;
+  severity_text: string;
+  body: string;
+  trace_id: string | null;
+  span_id: string | null;
+  attributes: Record<string, string>;
+}
+
+export interface LogSearchResponse {
+  from: string;
+  to: string;
+  records: LogRecord[];
+  next_cursor: string | null;
+}
+
+export interface LogHistogramResponse {
+  from: string;
+  to: string;
+  step_seconds: number;
+  timestamps: number[];
+  counts: Partial<Record<LogLevel, number[]>>;
+  total: number;
+}
+
+export interface FacetValue {
+  value: string;
+  label: string;
+  count: number;
+}
+
+export interface LogFacetsResponse {
+  from: string;
+  to: string;
+  hosts: FacetValue[];
+  services: FacetValue[];
+  sources: FacetValue[];
+  levels: FacetValue[];
+}

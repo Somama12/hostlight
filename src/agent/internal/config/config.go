@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/url"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -55,7 +56,42 @@ type Config struct {
 	HostRoot string `yaml:"host_root"`
 
 	LogLevel string `yaml:"log_level"`
+
+	// Logs configures log collection (files and journald). Off unless files are
+	// listed or journald is enabled.
+	Logs Logs `yaml:"logs"`
 }
+
+// Logs is the log collection configuration.
+type Logs struct {
+	Files    []LogFile `yaml:"files"`
+	Journald struct {
+		Enabled bool     `yaml:"enabled"`
+		Units   []string `yaml:"units"`
+		// StartAt is "end" (default: new entries only on the first start) or "beginning".
+		StartAt string `yaml:"start_at"`
+		// Directory reads journal files from a directory instead of the system journal.
+		Directory string `yaml:"directory"`
+	} `yaml:"journald"`
+	// SpoolMaxBytes bounds the on-disk queue of compressed batches. Default 256 MiB.
+	SpoolMaxBytes int64 `yaml:"spool_max_bytes"`
+}
+
+// LogFile selects files to tail.
+type LogFile struct {
+	Paths   []string `yaml:"paths"`
+	Exclude []string `yaml:"exclude"`
+	Service string   `yaml:"service"`
+	// StartAt is "end" (default: files present at the first start begin at their end) or "beginning".
+	StartAt string `yaml:"start_at"`
+	// MultilineStart is a regular expression for the first line of a record; other
+	// lines (stack traces) are appended to the previous record.
+	MultilineStart string            `yaml:"multiline_start"`
+	Attributes     map[string]string `yaml:"attributes"`
+}
+
+// Enabled reports whether any log source is configured.
+func (l Logs) Enabled() bool { return len(l.Files) > 0 || l.Journald.Enabled }
 
 var labelKey = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_.\-]{0,127}$`)
 
@@ -109,6 +145,22 @@ func (c *Config) applyEnv(env func(string) string) error {
 		}
 		c.Interval = d
 	}
+	if v := env("HOSTLIGHT_LOG_FILES"); v != "" {
+		var paths []string
+		for _, p := range strings.Split(v, ",") {
+			if p = strings.TrimSpace(p); p != "" {
+				paths = append(paths, p)
+			}
+		}
+		c.Logs.Files = append(c.Logs.Files, LogFile{Paths: paths})
+	}
+	if v := env("HOSTLIGHT_JOURNALD"); v != "" {
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			return fmt.Errorf("HOSTLIGHT_JOURNALD: %w", err)
+		}
+		c.Logs.Journald.Enabled = b
+	}
 	if v := env("HOSTLIGHT_INSECURE"); v != "" {
 		b, err := strconv.ParseBool(v)
 		if err != nil {
@@ -143,6 +195,9 @@ func (c *Config) setDefaults() {
 	}
 	if c.LogLevel == "" {
 		c.LogLevel = "info"
+	}
+	if c.Logs.SpoolMaxBytes == 0 {
+		c.Logs.SpoolMaxBytes = 256 << 20
 	}
 	c.ServerURL = strings.TrimRight(c.ServerURL, "/")
 }
@@ -179,10 +234,53 @@ func (c *Config) Validate() error {
 			errs = append(errs, fmt.Errorf("label %q value longer than 256 characters", k))
 		}
 	}
+	errs = append(errs, c.Logs.validate()...)
 	switch c.LogLevel {
 	case "debug", "info", "warn", "error":
 	default:
 		errs = append(errs, fmt.Errorf("log_level %q must be debug, info, warn or error", c.LogLevel))
 	}
 	return errors.Join(errs...)
+}
+
+func (l Logs) validate() []error {
+	var errs []error
+	if len(l.Files) > 64 {
+		errs = append(errs, errors.New("logs.files: at most 64 entries"))
+	}
+	for i, f := range l.Files {
+		if len(f.Paths) == 0 {
+			errs = append(errs, fmt.Errorf("logs.files[%d]: paths is required", i))
+		}
+		for _, p := range append(append([]string{}, f.Paths...), f.Exclude...) {
+			if _, err := filepath.Match(p, ""); err != nil {
+				errs = append(errs, fmt.Errorf("logs.files[%d]: bad pattern %q: %w", i, p, err))
+			}
+		}
+		for _, p := range f.Paths {
+			if !filepath.IsAbs(p) {
+				errs = append(errs, fmt.Errorf("logs.files[%d]: path %q must be absolute", i, p))
+			}
+		}
+		if f.StartAt != "" && f.StartAt != "end" && f.StartAt != "beginning" {
+			errs = append(errs, fmt.Errorf("logs.files[%d]: start_at must be end or beginning", i))
+		}
+		if f.MultilineStart != "" {
+			if _, err := regexp.Compile(f.MultilineStart); err != nil {
+				errs = append(errs, fmt.Errorf("logs.files[%d]: multiline_start: %w", i, err))
+			}
+		}
+		for k := range f.Attributes {
+			if !labelKey.MatchString(k) {
+				errs = append(errs, fmt.Errorf("logs.files[%d]: attribute key %q is invalid", i, k))
+			}
+		}
+	}
+	if s := l.Journald.StartAt; s != "" && s != "end" && s != "beginning" {
+		errs = append(errs, errors.New("logs.journald.start_at must be end or beginning"))
+	}
+	if l.SpoolMaxBytes < 1<<20 {
+		errs = append(errs, errors.New("logs.spool_max_bytes must be at least 1 MiB"))
+	}
+	return errs
 }

@@ -82,9 +82,11 @@ app.MapAgentEndpoints();
 app.MapIdentityEndpoints();
 // The read API needs a signed-in user; agent and OTLP endpoints keep their agent-key auth (ADR-016).
 app.MapGroup("").RequireAuthorization(AuthPolicies.Viewer).MapQueryEndpoints();
+app.MapGroup("").RequireAuthorization(AuthPolicies.Viewer).MapLogEndpoints();
 app.MapGroup("").RequireAuthorization(AuthPolicies.Viewer).AddEndpointFilter(IdentityEndpoints.RequireClientHeader).MapAlertingEndpoints();
 app.MapOtlpHttp();
 app.MapGrpcService<OtlpGrpcService>();
+app.MapGrpcService<OtlpGrpcLogsService>();
 app.UseWebUi();
 
 await app.RunAsync().ConfigureAwait(false);

@@ -70,8 +70,8 @@ the option of splitting ingestion into its own service later (see ADR-001).
 
 | Module | Responsibility |
 |---|---|
-| **Ingestion** | OTLP receivers (gRPC on 4317, HTTP/protobuf and HTTP/JSON on 4318). Authenticates agent/ingest keys, validates and normalizes payloads, enforces size and cardinality limits, writes to ClickHouse. |
-| **Query** | REST API for host inventory views and time series [built, M2]; log search and trace queries later. Translates a constrained query model into parameterized ClickHouse SQL. Never accepts raw SQL from clients. Reads the inventory only through `IHostInventory` (implemented by the control plane). |
+| **Ingestion** | OTLP receivers (gRPC on 4317, HTTP/protobuf and HTTP/JSON on 4318) for metrics and logs [logs built, M3, ADR-018]. Authenticates agent/ingest keys, validates and normalizes payloads, enforces size and cardinality limits, writes to ClickHouse, then hands stored log records to live tail. |
+| **Query** | REST API for host inventory views and time series [built, M2], log search, volume, filter values and live tail [built, M3, ADR-018]; trace queries later. Translates a constrained query model into parameterized ClickHouse SQL. Never accepts raw SQL from clients. Reads the inventory only through `IHostInventory` (implemented by the control plane). |
 | **Control plane** | Users, sessions and roles [built, M2.1, `Hostlight.ControlPlane/Identity`], API keys, agent enrollment and inventory, environments, dashboards, notification channels. Persists in PostgreSQL. |
 | **Alerting** | Rule evaluation loop, alert state machine, deduplication, notification dispatch with retries, silences [built, M4, ADR-017]. |
 | **Web host** | Serves the compiled React SPA as static files [built, M2], plus health and readiness endpoints. |
@@ -131,7 +131,10 @@ with user authentication in M2.
 * Commands: `run`, `collect` (prints one sample, no server needed), `version`.
   Static binary, about 8.7 MB stripped (linux/amd64). Hardened systemd unit in
   `deploy/packaging/agent/`.
-* Later (M3): tails log files and journald and ships logs over the same channel.
+* Logs [built, M3, ADR-018]: tails files (globs, rotation by rename or
+  copy-and-truncate, multiline) and journald (through `journalctl --output=json`),
+  and ships OTLP logs to `/v1/logs` through a disk spool that stores read
+  positions with each batch, so restarts and outages neither lose nor repeat lines.
 
 ### 3.3 Web UI (React + TypeScript + Vite SPA) [built, M2]
 
@@ -269,25 +272,46 @@ page (9 queries) in 0.83 s sequentially; with every container pinned to 2 CPUs
 and 5 clients reloading 7-day dashboards nonstop, p95 per panel was 0.47 s.
 Rollups come back when ranges beyond 15 days or larger fleets need them.
 
-### 4.4 Logs (M3) and traces (M6)
+### 4.4 Logs (M3, built; ADR-018) and traces (M6)
 
 Both arrive via OTLP (`/v1/logs`, `/v1/traces`) through the same ingestion path,
-limits and authentication. Logs from the agent use the same buffer and retry
-logic as metrics.
+limits and authentication. As built for logs:
+
+1. **Agent.** Sources (file tailers, the journald reader) hand records with their
+   new read position to a batcher (up to 2,000 records, 2 MiB or 1 s). Each batch
+   is written to a disk spool file together with the positions it advances, then
+   `checkpoints.json` is saved; on start-up positions found in spool files win
+   over an older checkpoint file, so a crash between the two writes repeats
+   nothing. The sender (same retry and backoff code as metrics) removes a spool
+   file only after a 2xx or a permanent refusal. When the spool is full (256 MiB
+   by default) the sources stop reading: the lines wait in the files and the
+   journal instead of being dropped.
+2. **Server.** `/v1/logs` (HTTP protobuf or JSON, gzip) and the gRPC
+   `LogsService` authenticate the agent key, stamp `hostlight.agent.id` (host id)
+   from the key, keep `service.name` and `host.name` from the resource, take the
+   source from `log.file.path` or `hostlight.log.source`, map severity text to a
+   number when the number is missing, cut bodies over 64 KiB and attributes over
+   2,048 characters (marked `hostlight.truncated=true`), and refuse only records
+   older than 7 days or more than 1 hour in the future (OTLP partial success).
+   The batch id is the ClickHouse deduplication token, as for metrics; each record
+   gets a deterministic id from the token and its position.
+3. **Live tail.** After the durable write, rows go to an in-process hub; each
+   live-tail connection has a filter and a bounded queue (5,000 records). A slow
+   client loses records and is told how many; ingestion never waits for it.
 
 ## 5. API architecture
 
 | Surface | Protocol | Auth | Notes |
 |---|---|---|---|
-| Telemetry ingest | OTLP gRPC :4317, OTLP HTTP `/v1/metrics` on :4318 and :8080 | Agent key [built]; ingest keys for SDKs (planned, M2) | Standard OTLP so any SDK/Collector works. Protobuf or JSON, gzip or identity. Retryable failures: HTTP 503 + `Retry-After`, gRPC `UNAVAILABLE` |
+| Telemetry ingest | OTLP gRPC :4317 (metrics and logs), OTLP HTTP `/v1/metrics` and `/v1/logs` on :4318 and :8080 | Agent key [built]; ingest keys for SDKs (planned, M2) | Standard OTLP so any SDK/Collector works. Protobuf or JSON, gzip or identity. Retryable failures: HTTP 503 + `Retry-After`, gRPC `UNAVAILABLE` |
 | Agent control | REST `POST /api/v1/agents/enroll`, `POST /api/v1/agents/heartbeat` | Enrollment token, then agent key | JSON in snake_case. Enroll is rate limited to 30 requests/min per client IP. Errors are RFC 9457 problem details |
-| UI and automation | REST `/api/v1/...` JSON. Built (M2): `GET /api/v1/hosts`, `/hosts/{id}`, `/hosts/{id}/metrics`, `/hosts/{id}/timeseries`; (M2.1): `/api/v1/auth/*`, `/api/v1/users`; (M4): `/api/v1/alerts/{signals,active,history,rules,channels,deliveries,silences}` (see `docs/api/`) | Session cookie with roles (M2.1, ADR-016); API keys for automation planned | Versioned; OpenAPI document generated from code (planned) |
+| UI and automation | REST `/api/v1/...` JSON. Built (M2): `GET /api/v1/hosts`, `/hosts/{id}`, `/hosts/{id}/metrics`, `/hosts/{id}/timeseries`; (M2.1): `/api/v1/auth/*`, `/api/v1/users`; (M4): `/api/v1/alerts/{signals,active,history,rules,channels,deliveries,silences}`; (M3): `/api/v1/logs`, `/logs/histogram`, `/logs/facets`, `/logs/tail` (server-sent events) (see `docs/api/`) | Session cookie with roles (M2.1, ADR-016); API keys for automation planned | Versioned; OpenAPI document generated from code (planned) |
 | Health | `/healthz` (liveness), `/readyz` (readiness: PG + CH reachable, migrations applied) | None, no sensitive data | |
 | Self-metrics | `/metrics` Prometheus format | Disabled by default or bound to an internal port | |
 
 Real-time UI updates: dashboards poll on the selected refresh interval
-(off, 10 s, 30 s, 1 min, 5 min; default 30 s), as built in M2. SignalR is reserved for live log tail (M3+) where
-push actually matters (ADR-007).
+(off, 10 s, 30 s, 1 min, 5 min; default 30 s), as built in M2. Live log tail
+pushes over server-sent events, not SignalR (ADR-018 refines ADR-007).
 
 Conventions: cursor-based pagination (the host list uses an opaque keyset
 cursor on host name and id), RFC 9457 problem details for errors with a
@@ -338,27 +362,35 @@ SETTINGS non_replicated_deduplication_window = 1000;
 -- Cumulative sums are stored as reported; rates are computed at query time.
 ```
 
-Logs (M3), sketch:
+Logs (M3, as built in `Migrations/0002_logs.sql`, ADR-018):
 
 ```sql
 CREATE TABLE logs (
-    tenant_id       LowCardinality(String),
-    ts              DateTime64(9, 'UTC'),
-    observed_ts     DateTime64(9, 'UTC'),
-    service_name    LowCardinality(String),
-    host_name       LowCardinality(String),
-    severity_number UInt8,
-    severity_text   LowCardinality(String),
-    body            String CODEC(ZSTD(3)),
-    trace_id        FixedString(16),
-    span_id         FixedString(8),
-    attributes      Map(LowCardinality(String), String),
-    INDEX idx_body body TYPE tokenbf_v1(32768, 3, 0) GRANULARITY 1
+    tenant_id        LowCardinality(String),
+    ts               DateTime64(9, 'UTC') CODEC(Delta, ZSTD(1)),
+    observed_ts      DateTime64(9, 'UTC') CODEC(Delta, ZSTD(1)),
+    record_id        UInt64 CODEC(ZSTD(1)),       -- cursor tie-breaker
+    host_id          LowCardinality(String),       -- authenticated agent id
+    host_name        LowCardinality(String),
+    service_name     LowCardinality(String),
+    source           LowCardinality(String),       -- file path, journald or otlp
+    severity_number  UInt8,
+    severity_text    LowCardinality(String),
+    body             String CODEC(ZSTD(3)),
+    trace_id         String CODEC(ZSTD(1)),
+    span_id          String CODEC(ZSTD(1)),
+    attributes       Map(LowCardinality(String), String) CODEC(ZSTD(1)),
+    resource         Map(LowCardinality(String), String) CODEC(ZSTD(1)),
+    INDEX idx_body body TYPE text(tokenizer = splitByNonAlpha, preprocessor = lower(body)),
+    INDEX idx_host host_id TYPE set(512) GRANULARITY 4,
+    INDEX idx_service service_name TYPE set(512) GRANULARITY 4,
+    INDEX idx_source source TYPE set(512) GRANULARITY 4,
+    INDEX idx_severity severity_number TYPE minmax GRANULARITY 4
 ) ENGINE = MergeTree
 PARTITION BY toDate(ts)
-ORDER BY (tenant_id, service_name, ts)
-TTL toDateTime(ts) + INTERVAL 7 DAY
-SETTINGS non_replicated_deduplication_window = 1000;
+ORDER BY (tenant_id, ts)
+TTL toDateTime(ts) + INTERVAL 7 DAY            -- Logs:RetentionDays, applied at start-up
+SETTINGS non_replicated_deduplication_window = 10000, ttl_only_drop_parts = 1;
 ```
 
 Spans (M6) follow the OpenTelemetry data model with the same conventions.
@@ -585,7 +617,7 @@ OTLP). None are verified yet.
 |---|---|
 | Hosts reporting at 15 s with ~60 series each | ≥ 500 |
 | Sustained metric samples ingested | ≥ 50,000 /s |
-| Log records ingested (M3) | ≥ 10,000 /s |
+| Log records ingested (M3) | ≥ 10,000 /s (not measured yet) |
 | p95 query latency, 24 h range, one host chart | < 300 ms (single client: at most 48 ms on 64 M samples, 2026-12-05; see 4.3) |
 | Agent CPU on idle host | < 1 % of one core (measured 0.06 % on a 4 vCPU VM, 10 s interval, 2026-12-05) |
 | Agent RSS | < 40 MB (measured 14.6 MiB peak, same run) |
@@ -606,6 +638,7 @@ ClickHouse replication/sharding.
 | Network partition agent to server | Agent buffers up to its bound, then drops oldest and reports the count. |
 | Notification target down | Retries with backoff (30 s doubling to 1 h, 10 attempts, about 4 h), then marked failed; retrying and failed notifications are listed on the Channels page with the error (integration test). |
 | Duplicate batches | Dedup token per batch plus a per-table dedup window (integration test and end-to-end check). |
+| Logs while ClickHouse or the network is down | The agent keeps batches in its disk spool and retries; when the spool is full it stops reading, so lines wait in the files and the journal. Search answers 503 with `Retry-After` and the Logs page shows a retry. Live tail shows only what was stored. Verified end to end: every line written during an agent restart, a rotation and a ClickHouse stop arrived exactly once. |
 
 ## 15. Data retention, backup, recovery
 
@@ -723,7 +756,8 @@ ClickHouse replication/sharding.
 
 ### ADR-007: Polling for dashboard refresh; SignalR only for live tail
 
-* **Status:** Accepted (2026-12-05)
+* **Status:** Accepted (2026-12-05). The live tail part is refined by ADR-018
+  (server-sent events instead of SignalR).
 * **Decision:** Charts refresh by polling (default 30 s, user-selectable). Live
   log tail (M3+) uses SignalR. Metrics granularity is 15 s, so push adds
   complexity without visible benefit for charts.
@@ -958,3 +992,71 @@ ClickHouse replication/sharding.
   (channels tested, rule fires, email and webhook delivered, silence, resolve,
   history, viewer cannot change rules) and the stopped agent raising "host not
   reporting".
+
+### ADR-018: Logs as built: spool-backed agent tailing, one ClickHouse table with a text index, in-process live tail over server-sent events
+
+* **Status:** Proposed (2026-12-06, M3). Refines sections 4.4, 6.1 and ADR-007.
+* **Context:** Logs are the highest-volume signal on the 2 vCPU / 4 GB target and
+  the one users read most under stress. They must not be lost or doubled across
+  agent restarts, log rotation or server outages, search must be fast without a
+  second storage engine, and live tail must not load ClickHouse.
+* **Decision:**
+  * **Agent reads, server trusts nothing.** Files are polled every second (no
+    inotify: works on every file system and in containers); identity is device,
+    inode and a SHA-256 of the first 1 KiB, so rotation by rename, copy-and-truncate
+    and inode reuse are told apart. journald is read by running
+    `journalctl --output=json --follow --after-cursor=...`, which keeps the agent a
+    static binary without cgo or libsystemd. On the very first start the agent
+    pins "the end" to the newest entry's cursor and saves it at once, so entries
+    written during a later restart are not skipped (found by the end-to-end
+    run). Severity comes from journald
+    `PRIORITY` or from common patterns in the line; a leading ISO 8601 or syslog
+    timestamp becomes the record time.
+  * **Exactly once through a disk spool.** Each batch is spooled together with
+    the read positions it advances, then the positions are saved; delivery
+    deletes the spool file. Restart resumes after the last spooled record; a
+    resent batch keeps its id, which is the ClickHouse deduplication token
+    (`non_replicated_deduplication_window = 10000`). When the spool is full,
+    reading pauses (backpressure into the files) instead of dropping. Rejected:
+    checkpoint-after-ack only (loses or repeats batches still in memory) and a
+    write-ahead log of single lines (more fsyncs for no gain).
+  * **One table, sorted by time.** `ORDER BY (tenant_id, ts)` serves the main
+    queries (newest first in a time range, live context) with read-in-order;
+    host, service, source and severity use skip indexes. Free-text search uses
+    ClickHouse's text index (GA since 26.2) with a `lower` preprocessor:
+    `body ILIKE '%term%'` is answered from the index dictionary, so substrings
+    inside words still match, case-insensitively. Rejected: ngram bloom filters
+    (larger, false positives), a separate search engine (Loki, OpenSearch: one
+    more service in 4 GB), and ordering by service first (slower for the common
+    "everything in the last hour" view).
+  * **Query model, not a query language.** The search box takes words, quoted
+    phrases, `-exclusions`, `host:`, `service:`, `source:`, `level:` and
+    `@attribute:value`; everything becomes server-side parameters (LIKE
+    wildcards escaped). Paging is a keyset cursor on (time, record id).
+  * **Retention** is `Logs:RetentionDays` (default 7, 1 to 365), applied at
+    start-up with `ALTER TABLE ... MODIFY TTL`; whole daily partitions are dropped.
+    A UI setting is left for later.
+  * **Live tail in-process, over server-sent events.** Ingestion publishes rows
+    after the durable write to a hub; each subscriber filters in memory with the
+    same rules as search (unit-tested for parity) and has a bounded queue. SSE
+    instead of SignalR (ADR-007): one-way push is all tail needs, it works with
+    plain `fetch` and the session cookie, and adds no client library. At most 32
+    tails per server. With several server replicas a tail would only see its own
+    replica's ingest; that needs a shared bus and is out of scope for one node.
+  * **Roles.** Viewers and admins can search and tail all logs (no per-source
+    permissions yet).
+* **Consequences:** Log records carry the host id of the agent key that sent
+  them, so hosts cannot write each other's logs. The agent needs read access to
+  the files (`adm` group) and the journal (`systemd-journal` group). Timestamps
+  without a recognised prefix use the read time. Not built: parsing of JSON
+  fields into attributes, per-source sampling or rate limits, log-based alerts,
+  retention in the UI, the 10,000 records/s load test.
+* **Verification:** 40 server unit tests (parser, filter parity, SQL parameters,
+  escaping, converter, cursor, tail hub), 10 integration tests on real
+  ClickHouse and PostgreSQL (storage and dedup, JSON and gRPC, every filter and
+  special characters, paging, histogram and facets, live tail stream, roles,
+  ClickHouse down, retention), 13 agent tests including a torture test (10
+  restarts, a rotation and 50 % server errors while 3,000 lines are written:
+  none lost or repeated), 9 web tests, and Playwright plus shell checks on the
+  real stack with the real agent and journald (search, filters, details, live
+  tail, host link, outage; every written line stored exactly once).

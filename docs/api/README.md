@@ -110,12 +110,32 @@ Webhook channels receive `POST` with `Content-Type: application/json`:
 secret, `X-Hostlight-Signature: sha256=<hex HMAC-SHA256 of the raw body>`.
 Delivery is at least once: a receiver may see a message twice after a crash.
 
+## Logs (ADR-018, role viewer or admin)
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /api/v1/logs?q=&range=1h&limit=100&cursor=` | Matching records, newest first, with `next_cursor`. `range` or `from`/`to` (RFC 3339) as for time series; `limit` 1 to 1000. |
+| `GET /api/v1/logs/histogram?q=&range=` | Record counts per time bucket (about 60 bars) and per level, for the volume chart. |
+| `GET /api/v1/logs/facets?q=&range=` | Top hosts, services, sources and levels with counts for the filters. |
+| `GET /api/v1/logs/tail?q=` | Live tail as Server-Sent Events (`event: logs`, JSON array of records; `event: dropped` with a count when the viewer falls behind). At most 32 viewers per server. |
+
+Query language (`q`): words match anywhere in the body, case-insensitive;
+`"a phrase"` matches the exact text; `-word` and `-"phrase"` exclude;
+`host:`, `service:` and `source:` filter fields (repeat a filter, such as
+`host:a host:b`, to match any of several values);
+`level:` is a minimum severity (`trace`, `debug`, `info`, `warn`, `error`,
+`fatal`; `level:warn` returns warn, error and fatal); `@name:value` matches a record or resource
+attribute, `-@name:value` excludes it. Values with spaces go in quotes. Up to 10
+terms and 20 values. The search endpoints answer 503 when ClickHouse is down.
+
 ## Ingestion and agents
 
 | Endpoint | Auth | Purpose |
 |---|---|---|
 | `POST /v1/metrics` (ports 8080, 4318) | `Authorization: Bearer hlak_...` | OTLP/HTTP metrics, `application/x-protobuf` or `application/json`, optional `Content-Encoding: gzip`, optional `X-Hostlight-Batch-Id` for idempotent retries |
 | `opentelemetry.proto.collector.metrics.v1.MetricsService/Export` (port 4317) | `authorization: Bearer hlak_...` metadata | OTLP/gRPC metrics |
+| `POST /v1/logs` (ports 8080, 4318) | `Authorization: Bearer hlak_...` | OTLP/HTTP logs, same encodings and `X-Hostlight-Batch-Id` (a retried batch is stored once) |
+| `opentelemetry.proto.collector.logs.v1.LogsService/Export` (port 4317) | `authorization: Bearer hlak_...` metadata | OTLP/gRPC logs |
 | `POST /api/v1/agents/enroll` | enrollment token in the body | `{"token", "agent_version", "host": {...}}` returns `{"agent_id", "agent_key"}` |
 | `POST /api/v1/agents/heartbeat` | agent key | host details and agent health |
 | `GET /healthz`, `GET /readyz` | none | liveness, readiness |

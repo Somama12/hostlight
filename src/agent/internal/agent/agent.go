@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"regexp"
 	"sort"
 	"sync/atomic"
 	"time"
@@ -21,6 +22,7 @@ import (
 	"github.com/somama12/hostlight/src/agent/internal/enroll"
 	"github.com/somama12/hostlight/src/agent/internal/export"
 	"github.com/somama12/hostlight/src/agent/internal/hostinfo"
+	"github.com/somama12/hostlight/src/agent/internal/logs"
 	"github.com/somama12/hostlight/src/agent/internal/metrics"
 	"github.com/somama12/hostlight/src/agent/internal/procfs"
 )
@@ -44,6 +46,8 @@ type Agent struct {
 	started    time.Time
 	host       hostinfo.Info
 	creds      *enroll.Credentials
+	logs       *logs.Service
+	logStats   *export.Stats
 
 	collectErrors  atomic.Uint64
 	lastCollectDur atomic.Int64
@@ -129,6 +133,28 @@ func (a *Agent) Run(ctx context.Context) error {
 	go func() { sender.Run(senderCtx); close(senderDone) }()
 	go a.heartbeatLoop(ctx)
 
+	var logSender *export.Sender
+	logsDone := make(chan struct{})
+	logSenderDone := make(chan struct{})
+	if a.cfg.Logs.Enabled() {
+		svc, err := a.newLogService()
+		if err != nil {
+			stopSender()
+			<-senderDone
+			return fmt.Errorf("log collection: %w", err)
+		}
+		a.logs, a.logStats = svc, &export.Stats{}
+		logSender = &export.Sender{
+			URL: a.cfg.ServerURL + "/v1/logs", Key: func() string { return a.creds.AgentKey },
+			UserAgent: a.userAgent(), Client: a.httpClient, Buffer: svc.Spool, Log: a.log.With("signal", "logs"), Stats: a.logStats,
+		}
+		go func() { svc.Run(ctx); close(logsDone) }()
+		go func() { logSender.Run(senderCtx); close(logSenderDone) }()
+	} else {
+		close(logsDone)
+		close(logSenderDone)
+	}
+
 	a.cycle()
 	t := time.NewTicker(a.cfg.Interval)
 	defer t.Stop()
@@ -143,14 +169,45 @@ loop:
 	}
 
 	a.log.Info("shutting down; flushing buffered data", "timeout", ShutdownFlushTimeout)
+	<-logsDone // sources stopped, collected records are in the spool
 	stopSender()
 	<-senderDone
+	<-logSenderDone
 	fctx, cancel := context.WithTimeout(context.Background(), ShutdownFlushTimeout)
 	defer cancel()
+	leftLogs := make(chan int, 1)
+	go func() {
+		if logSender == nil {
+			leftLogs <- 0
+			return
+		}
+		leftLogs <- logSender.Flush(fctx)
+	}()
 	if left := sender.Flush(fctx); left > 0 {
-		a.log.Warn("exiting with unsent data", "batches", left)
+		a.log.Warn("exiting with unsent metrics", "batches", left)
+	}
+	if left := <-leftLogs; left > 0 {
+		a.log.Info("log batches stay in the spool and are sent after the next start", "batches", left)
 	}
 	return nil
+}
+
+func (a *Agent) newLogService() (*logs.Service, error) {
+	files := make([]logs.FileConfig, 0, len(a.cfg.Logs.Files))
+	for _, f := range a.cfg.Logs.Files {
+		fc := logs.FileConfig{Paths: f.Paths, Exclude: f.Exclude, Service: f.Service, StartAtEnd: f.StartAt != "beginning", Attributes: f.Attributes}
+		if f.MultilineStart != "" {
+			fc.MultilineStart = regexp.MustCompile(f.MultilineStart) // validated with the configuration
+		}
+		files = append(files, fc)
+	}
+	j := a.cfg.Logs.Journald
+	return logs.NewService(logs.Options{
+		StateDir: a.cfg.StateDir, SpoolMaxBytes: a.cfg.Logs.SpoolMaxBytes, Files: files,
+		Journald: j.Enabled, JournalUnits: j.Units, JournalAtEnd: j.StartAt != "beginning", JournalDir: j.Directory,
+		Resource: func() []metrics.Attr { return Resource(a.host, a.creds.AgentID, a.cfg.Labels) },
+		Version:  a.version, Log: a.log.With("signal", "logs"),
+	})
 }
 
 func (a *Agent) ensureEnrolled(ctx context.Context) error {
@@ -279,6 +336,15 @@ func (a *Agent) healthMetrics(now time.Time) []metrics.Metric {
 	b.Add("hostlight.agent.collect.errors", "{error}", "Collector errors.", metrics.Counter, float64(a.collectErrors.Load()))
 	b.Add("hostlight.agent.collect.duration", "s", "Duration of the last collection.", metrics.Gauge, time.Duration(a.lastCollectDur.Load()).Seconds())
 	b.Add("hostlight.agent.uptime", "s", "Seconds since the agent started.", metrics.Gauge, now.Sub(a.started).Seconds())
+	if a.logs != nil {
+		n, bytes := a.logs.Spool.Stats()
+		b.Add("hostlight.agent.logs.read", "{record}", "Log records read from files and the journal.", metrics.Counter, float64(a.logs.Pipeline.Read.Load()))
+		b.Add("hostlight.agent.logs.exported", "{record}", "Log records delivered to the server.", metrics.Counter, float64(a.logStats.SentPoints.Load()))
+		b.Add("hostlight.agent.logs.rejected", "{record}", "Log records the server refused.", metrics.Counter, float64(a.logStats.RejectedPoints.Load()))
+		b.Add("hostlight.agent.logs.dropped", "{record}", "Log records lost because the spool could not be written.", metrics.Counter, float64(a.logs.Pipeline.Dropped.Load()))
+		b.Add("hostlight.agent.logs.spool.batches", "{batch}", "Log batches waiting in the spool.", metrics.Gauge, float64(n))
+		b.Add("hostlight.agent.logs.spool.size", "By", "Bytes waiting in the log spool.", metrics.Gauge, float64(bytes))
+	}
 	return b.Metrics()
 }
 

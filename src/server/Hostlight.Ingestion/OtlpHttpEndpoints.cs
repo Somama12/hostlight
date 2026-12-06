@@ -8,11 +8,13 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Options;
+using Hostlight.Domain;
+using OpenTelemetry.Proto.Collector.Logs.V1;
 using OpenTelemetry.Proto.Collector.Metrics.V1;
 
 namespace Hostlight.Ingestion;
 
-/// <summary>OTLP/HTTP metrics receiver: POST /v1/metrics, protobuf or JSON, optional gzip.</summary>
+/// <summary>OTLP/HTTP receiver: POST /v1/metrics and /v1/logs, protobuf or JSON, optional gzip.</summary>
 public static partial class OtlpHttpEndpoints
 {
     public const string BatchIdHeader = "X-Hostlight-Batch-Id";
@@ -25,12 +27,43 @@ public static partial class OtlpHttpEndpoints
 
     public static IEndpointRouteBuilder MapOtlpHttp(this IEndpointRouteBuilder app)
     {
-        app.MapPost("/v1/metrics", HandleAsync).DisableAntiforgery();
+        app.MapPost("/v1/metrics", HandleMetricsAsync).DisableAntiforgery();
+        app.MapPost("/v1/logs", HandleLogsAsync).DisableAntiforgery();
         return app;
     }
 
-    private static async Task<IResult> HandleAsync(HttpContext http, AgentAuthenticator auth, MetricsIngestor ingestor,
-        IOptions<IngestionOptions> options, CancellationToken ct)
+    private static Task<IResult> HandleMetricsAsync(HttpContext http, AgentAuthenticator auth, MetricsIngestor ingestor,
+        IOptions<IngestionOptions> options, CancellationToken ct) =>
+        HandleAsync(http, auth, options, ExportMetricsServiceRequest.Parser, ExportMetricsServiceRequest.Descriptor, "ExportMetricsServiceRequest",
+            (principal, request, token) => ingestor.IngestAsync(principal, request, token, ct),
+            result =>
+            {
+                var response = new ExportMetricsServiceResponse();
+                if (result.Rejected > 0)
+                {
+                    response.PartialSuccess = new ExportMetricsPartialSuccess { RejectedDataPoints = result.Rejected, ErrorMessage = result.RejectionMessage ?? "" };
+                }
+                return response;
+            }, ct);
+
+    private static Task<IResult> HandleLogsAsync(HttpContext http, AgentAuthenticator auth, LogsIngestor ingestor,
+        IOptions<IngestionOptions> options, CancellationToken ct) =>
+        HandleAsync(http, auth, options, ExportLogsServiceRequest.Parser, ExportLogsServiceRequest.Descriptor, "ExportLogsServiceRequest",
+            (principal, request, token) => ingestor.IngestAsync(principal, request, token, ct),
+            result =>
+            {
+                var response = new ExportLogsServiceResponse();
+                if (result.Rejected > 0)
+                {
+                    response.PartialSuccess = new ExportLogsPartialSuccess { RejectedLogRecords = result.Rejected, ErrorMessage = result.RejectionMessage ?? "" };
+                }
+                return response;
+            }, ct);
+
+    private static async Task<IResult> HandleAsync<TRequest>(HttpContext http, AgentAuthenticator auth, IOptions<IngestionOptions> options,
+        MessageParser<TRequest> parser, Google.Protobuf.Reflection.MessageDescriptor descriptor, string typeName, Func<IngestPrincipal, TRequest, string, Task<IngestResult>> ingest,
+        Func<IngestResult, IMessage> respond, CancellationToken ct)
+        where TRequest : IMessage<TRequest>
     {
         var principal = await auth.AuthenticateAsync(http.Request.Headers.Authorization, ct).ConfigureAwait(false);
         if (principal is null)
@@ -62,16 +95,16 @@ public static partial class OtlpHttpEndpoints
             return Results.Problem(statusCode: 415, title: "Unsupported content encoding", detail: ex.Message);
         }
 
-        ExportMetricsServiceRequest request;
+        TRequest request;
         try
         {
             request = mediaType == ProtobufType
-                ? ExportMetricsServiceRequest.Parser.ParseFrom(body)
-                : Json.Parse<ExportMetricsServiceRequest>(System.Text.Encoding.UTF8.GetString(body));
+                ? parser.ParseFrom(body)
+                : (TRequest)Json.Parse(System.Text.Encoding.UTF8.GetString(body), descriptor);
         }
         catch (Exception ex) when (ex is InvalidProtocolBufferException or InvalidJsonException or FormatException)
         {
-            return Results.Problem(statusCode: 400, title: "Bad request", detail: "Body is not a valid OTLP ExportMetricsServiceRequest: " + ex.Message);
+            return Results.Problem(statusCode: 400, title: "Bad request", detail: $"Body is not a valid OTLP {typeName}: " + ex.Message);
         }
 
         // Retries of the same batch carry the same token, so ClickHouse stores it once.
@@ -83,7 +116,7 @@ public static partial class OtlpHttpEndpoints
         IngestResult result;
         try
         {
-            result = await ingestor.IngestAsync(principal, request, token, ct).ConfigureAwait(false);
+            result = await ingest(principal, request, token).ConfigureAwait(false);
         }
         catch (PayloadTooLargeException ex)
         {
@@ -95,11 +128,7 @@ public static partial class OtlpHttpEndpoints
             return Results.Problem(statusCode: 503, title: "Storage unavailable", detail: "Telemetry storage is temporarily unavailable; retry later.");
         }
 
-        var response = new ExportMetricsServiceResponse();
-        if (result.Rejected > 0)
-        {
-            response.PartialSuccess = new ExportMetricsPartialSuccess { RejectedDataPoints = result.Rejected, ErrorMessage = result.RejectionMessage ?? "" };
-        }
+        var response = respond(result);
         return mediaType == ProtobufType
             ? Results.Bytes(response.ToByteArray(), ProtobufType)
             : Results.Text(JsonFormatter.Default.Format(response), JsonType);

@@ -27,7 +27,7 @@ var version = "0.0.0-dev"
 const usage = `Usage: hostlight-agent <command> [flags]
 
 Commands:
-	run       Enroll if needed, then collect and send metrics until stopped
+	run       Enroll if needed, then collect and send metrics and logs until stopped
 	collect   Collect once (two samples, 1 s apart) and print the metrics
 	version   Print the version
 
@@ -38,7 +38,8 @@ Flags for run and collect:
 Environment variables (override the file): HOSTLIGHT_SERVER_URL,
 HOSTLIGHT_ENROLLMENT_TOKEN, HOSTLIGHT_ENROLLMENT_TOKEN_FILE, HOSTLIGHT_STATE_DIR,
 HOSTLIGHT_INTERVAL, HOSTLIGHT_INSECURE, HOSTLIGHT_CA_FILE, HOSTLIGHT_HOST_PROC,
-HOSTLIGHT_HOST_SYS, HOSTLIGHT_HOST_ROOT, HOSTLIGHT_LOG_LEVEL.
+HOSTLIGHT_HOST_SYS, HOSTLIGHT_HOST_ROOT, HOSTLIGHT_LOG_LEVEL,
+HOSTLIGHT_LOG_FILES (comma-separated globs), HOSTLIGHT_JOURNALD (true/false).
 `
 
 func main() {

@@ -47,6 +47,11 @@ public sealed class RowBinaryWriter
 
     public void WriteDateTime64Millis(DateTimeOffset value) => WriteInt64(value.ToUnixTimeMilliseconds());
 
+    /// <summary>DateTime64(9): Int64 nanoseconds since the Unix epoch.</summary>
+    public void WriteDateTime64Nanos(long unixNanos) => WriteInt64(unixNanos);
+
+    public void WriteUInt8(byte value) => WriteByte(value);
+
     public void WriteMap(IReadOnlyList<KeyValuePair<string, string>> map)
     {
         ArgumentNullException.ThrowIfNull(map);
