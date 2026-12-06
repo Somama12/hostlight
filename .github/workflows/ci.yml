@@ -211,8 +211,9 @@ jobs:
       - name: Install from the package under systemd (docs/deployment/install.md)
         run: |
           sudo -E scripts/test-install.sh dist
-          # The installer test runs as root; hand the generated .env back to the runner user.
-          sudo chown "$(id -u):$(id -g)" deploy/compose/.env
+          # The installer test runs as root (with the runner's HOME); hand the generated
+          # .env and Docker's build state back to the runner user.
+          sudo chown -R "$(id -u):$(id -g)" deploy/compose/.env "${HOME}/.docker"
       - name: Install script on other distributions (package and enrollment, no systemd)
         run: scripts/test-install-distros.sh dist
       - name: Backup and restore
