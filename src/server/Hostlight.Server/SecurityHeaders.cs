@@ -7,11 +7,11 @@ namespace Hostlight.Server;
 public static class SecurityHeaders
 {
     /// <summary>
-    /// The UI is a same-origin SPA with no inline scripts. Styles allow 'unsafe-inline' because the
+    /// The UI is a same-origin SPA with no inline scripts. Vite inlines small font files as data: URLs. Styles allow 'unsafe-inline' because the
     /// chart library (uPlot) and React set element styles; no script can run from a style.
     /// </summary>
     public const string ContentSecurityPolicy =
-        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; " +
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; " +
         "connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
 
     public static IApplicationBuilder UseHostlightSecurityHeaders(this IApplicationBuilder app) =>
