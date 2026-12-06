@@ -36,6 +36,23 @@ public sealed class WebUiTests(Databases db) : IAsyncLifetime
         Assert.True(resp.Headers.CacheControl?.NoCache);
     }
 
+    [Theory]
+    [InlineData("/")]
+    [InlineData("/api/v1/hosts")]
+    [InlineData("/healthz")]
+    public async Task Responses_carry_security_headers(string path)
+    {
+        using var client = _app!.CreateClient();
+        using var resp = await client.GetAsync(path, Ct);
+        var csp = string.Join(";", resp.Headers.GetValues("Content-Security-Policy"));
+        Assert.Contains("script-src 'self'", csp, StringComparison.Ordinal);
+        Assert.Contains("frame-ancestors 'none'", csp, StringComparison.Ordinal);
+        Assert.DoesNotContain("unsafe-eval", csp, StringComparison.Ordinal);
+        Assert.Equal("nosniff", resp.Headers.GetValues("X-Content-Type-Options").Single());
+        Assert.Equal("DENY", resp.Headers.GetValues("X-Frame-Options").Single());
+        Assert.Equal("same-origin", resp.Headers.GetValues("Referrer-Policy").Single());
+    }
+
     [Fact]
     public async Task Hashed_assets_are_cached_immutably()
     {

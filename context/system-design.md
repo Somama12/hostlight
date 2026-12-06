@@ -591,9 +591,15 @@ read-only root filesystem and `no-new-privileges`).
   limits, cardinality budget per tenant), query abuse (no raw SQL, result caps,
   query timeouts, per-user rate limits), credential stuffing (lockout, rate limit),
   XSS (React escaping, strict CSP, no `dangerouslySetInnerHTML` for log bodies),
-  SSRF via webhooks (as built in M4: only admins can set webhook URLs and private
-  addresses are allowed, because self-hosted teams post to internal chat servers;
-  an allowlist setting is an open item, see ADR-017), secret leakage (no secrets
+  SSRF via webhooks (as built in M5: only admins can set Slack, Teams and
+  webhook URLs, and they may only reach public addresses. Loopback, private,
+  link-local including cloud metadata (169.254.169.254), carrier-grade NAT,
+  multicast and reserved ranges, and IPv6 forms that embed them, are refused when
+  a channel is saved (literal addresses, `localhost`, URLs with credentials) and
+  again on every connection, against the address the name resolved to, which also
+  defeats DNS rebinding. Redirects are not followed and no outbound proxy is used.
+  Operators allow internal chat servers explicitly with
+  `HOSTLIGHT_ALLOWED_PRIVATE_TARGETS` (CIDR ranges, addresses or host names)), secret leakage (no secrets
   in logs or API responses; as built in M4, channel settings are encrypted with
   AES-256-GCM under `HOSTLIGHT_SECRET_KEY` instead of a Data Protection key ring,
   see ADR-017).
@@ -601,8 +607,14 @@ read-only root filesystem and `no-new-privileges`).
   and OTLP endpoints keep agent-key auth. Ports bind to 127.0.0.1 by default;
   operators should finish first-run setup before exposing the server, because
   until an administrator exists the setup code in the log is the only guard.
-  Not yet built: per-user query rate limits, audit log of sign-ins and user
-  changes, CSP header. Query endpoints accept no SQL; names in
+  As built in M5: every response carries a Content-Security-Policy (scripts
+  only from the same origin, no `eval`, `frame-ancestors 'none'`), plus
+  `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` and
+  `Permissions-Policy`; the Playwright suite fails on any CSP violation.
+  `X-Forwarded-For` is honored only from proxies listed in
+  `HOSTLIGHT_TRUSTED_PROXIES`, so the sign-in rate limit works behind a reverse
+  proxy without letting clients fake their address. Not yet built: per-user
+  query rate limits, audit log of sign-ins and user changes. Query endpoints accept no SQL; names in
   query parameters are restricted to `[A-Za-z0-9_.-:/]`, and all values are
   ClickHouse server-side parameters.
 * Supply chain: Dependabot, `dotnet list package --vulnerable`, `govulncheck`,

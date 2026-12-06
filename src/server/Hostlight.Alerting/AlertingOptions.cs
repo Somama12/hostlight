@@ -26,6 +26,13 @@ public sealed class AlertingOptions
     /// 256-bit key is derived from it. Without it, channel settings are stored as plain JSON.
     /// </summary>
     public string? SecretKey { get; set; }
+
+    /// <summary>
+    /// Internal targets that Slack, Teams and webhook channels may post to, separated by commas:
+    /// CIDR ranges (10.20.0.0/16), addresses (192.168.1.5) or host names (chat.internal).
+    /// Empty by default: loopback, private and link-local addresses are refused (SSRF protection).
+    /// </summary>
+    public string? AllowedPrivateTargets { get; set; }
 }
 
 /// <summary>Configuration section "Smtp" (email notifications). Email channels need Host and From.</summary>

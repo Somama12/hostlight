@@ -13,11 +13,20 @@ export async function signIn(page: Page, userName = adminUser, password = adminP
   expect(resp.status(), await resp.text()).toBe(200);
 }
 
-/** A test whose page is already signed in as the administrator. */
+/**
+ * A test whose page is already signed in as the administrator. It also fails when the
+ * browser reports a Content-Security-Policy violation, so the server's CSP header is
+ * checked against every page the tests visit.
+ */
 export const test = base.extend({
   page: async ({ page }, provide) => {
+    const violations: string[] = [];
+    page.on('console', (msg) => {
+      if (msg.type() === 'error' && msg.text().includes('Content Security Policy')) violations.push(msg.text());
+    });
     await signIn(page);
     await provide(page);
+    expect(violations, 'Content-Security-Policy violations').toEqual([]);
   },
 });
 

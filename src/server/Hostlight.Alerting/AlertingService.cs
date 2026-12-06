@@ -52,7 +52,7 @@ public abstract record ServiceResult<T>
 
 /// <summary>Rules, channels, silences and the read models of alert state (ADR-017).</summary>
 public sealed partial class AlertingService(HostlightDbContext db, TimeProvider time, SecretBox box, INotificationSender sender,
-    Microsoft.Extensions.Options.IOptions<SmtpOptions> smtp)
+    Microsoft.Extensions.Options.IOptions<SmtpOptions> smtp, OutboundTargetPolicy targets)
 {
     public const int MaxRules = 200;
     public const int MaxChannels = 50;
@@ -534,6 +534,10 @@ public sealed partial class AlertingService(HostlightDbContext db, TimeProvider 
                     ChannelTypes.Teams => "Paste the URL of a Teams Workflows webhook (\"Post to a channel when a webhook request is received\").",
                     _ => "Enter the http(s) URL to POST alerts to.",
                 };
+            }
+            if (targets.ValidateUrl(uri) is { } refused)
+            {
+                return refused;
             }
             var secret = ch.Type == ChannelTypes.Webhook ? input.Secret is null ? existing?.Secret : input.Secret.Length == 0 ? null : input.Secret : null;
             if (secret?.Length > 256)
