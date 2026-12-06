@@ -190,3 +190,30 @@ jobs:
       - name: Server logs on failure
         if: failure()
         run: docker compose -f deploy/compose/compose.yaml -f deploy/compose/compose.e2e.yaml logs --no-color server
+
+  operations:
+    name: Packages, install, backup and restore
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    needs: [agent, server]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: src/agent/go.mod
+          cache-dependency-path: |
+            src/agent/go.sum
+            bench/loadgen/go.sum
+      - name: Build agent packages (.deb, .rpm, tarball for amd64 and arm64)
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q rpm
+          scripts/package-agent.sh 0.0.0-ci
+      - name: Install from the package under systemd (docs/deployment/install.md)
+        run: sudo -E scripts/test-install.sh dist
+      - name: Install script on other distributions (package and enrollment, no systemd)
+        run: scripts/test-install-distros.sh dist
+      - name: Backup and restore
+        run: scripts/test-backup-restore.sh
+      - name: Logs on failure
+        if: failure()
+        run: docker compose -f deploy/compose/compose.yaml logs --no-color --tail 200
