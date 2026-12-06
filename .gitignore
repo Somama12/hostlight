@@ -48,3 +48,4 @@ test-results/
 # --- Local data volumes ---
 .data/
 *.log
+/bench/out/
