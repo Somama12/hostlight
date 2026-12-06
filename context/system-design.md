@@ -5,8 +5,7 @@
 > decision may only change through a new ADR that supersedes it, with the
 > maintainer's approval. ADR-013 to ADR-015 (implementation-level choices made
 > during M1) were reviewed against the code and accepted on 2026-12-04.
-> ADR-016 (user accounts and sessions, M2.1) is **proposed**, awaiting the
-> maintainer's review.
+> ADR-016 (user accounts and sessions, M2.1) was accepted on 2026-12-06.
 >
 > Implemented so far: the Linux agent, agent enrollment, OTLP metrics ingestion
 > and ClickHouse storage (M1); the Query module, host and time-series API and the
@@ -808,7 +807,7 @@ ClickHouse replication/sharding.
 
 ### ADR-016: Local accounts with server-side sessions in PostgreSQL
 
-* **Status:** Proposed (2026-12-06, M2.1). Refines section 9.
+* **Status:** Accepted (2026-12-06, M2.1), including the CSRF approach below. Refines section 9.
 * **Context:** The dashboard and query API had no authentication (M2). Section 9
   asks for local accounts, secure cookies, CSRF protection, lockout and a
   first-admin setup without default passwords, within the modular monolith and

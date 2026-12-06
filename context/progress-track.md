@@ -11,8 +11,8 @@ Last updated: 2026-12-06 (M2.1)
 | | |
 |---|---|
 | Project stage | Building the MVP |
-| Current milestone | M2.1 (user accounts and sign-in): built and verified, pull request in review; M2 merged |
-| Overall status | Agent to dashboard works end to end behind sign-in: first-run admin setup, admin and viewer roles, user management; ADR-013 to ADR-015 accepted, ADR-016 proposed |
+| Current milestone | M2.1 (user accounts and sign-in): merged (PR #11); next milestone not chosen yet |
+| Overall status | Agent to dashboard works end to end behind sign-in: first-run admin setup, admin and viewer roles, user management; ADR-013 to ADR-016 accepted |
 | Code written | Go agent (`src/agent`), ASP.NET Core server (`src/server`) with Query module and user accounts, React dashboard (`src/web`), tests (`tests/server`, Go and web tests next to code, Playwright in `src/web/e2e`), Compose stack, server image with UI, CI |
 | Published | <https://github.com/Somama12/hostlight> (public since 2026-12-05) |
 
@@ -47,7 +47,7 @@ Last updated: 2026-12-06 (M2.1)
 3. **Maintainer's Mac toolchain** not inspected (no folder connected).
 4. **Docker image builds in the cloud workspace** need the workspace proxy CA
    injected locally (not committed); GitHub runners build the Dockerfile as is.
-5. **Authentication:** built in M2.1 (ADR-016, proposed). Still missing:
+5. **Authentication:** built in M2.1 (ADR-016, accepted 2026-12-06). Still missing:
    API keys for automation, audit log, OIDC (M7).
 6. **Repository visibility:** the maintainer asked on 2026-12-05 to keep the
    repository private, but it has been public since 2026-12-05 by an earlier
@@ -234,11 +234,11 @@ All results from runs on 2026-12-05 in the cloud workspace (Ubuntu 24.04,
 
 ## M2.1 - User accounts and sign-in
 
-Status: built and verified in the cloud workspace, pull request open, not merged.
+Status: merged to `main` (PR #11, 2026-12-06), all 8 CI checks green.
 All results from runs on 2026-12-06 in the cloud workspace (Ubuntu 24.04,
 4 vCPU) unless stated.
 
-- [x] ADR-016 written (proposed): local accounts, server-side sessions in
+- [x] ADR-016 accepted by the maintainer (2026-12-06): local accounts, server-side sessions in
       PostgreSQL, header-based CSRF protection, setup code in the server log
 - [x] PostgreSQL migration `UsersAndSessions`: `users`, `user_sessions`
 - [x] Server: password hashing (ASP.NET Core Identity PBKDF2), sign-in with
