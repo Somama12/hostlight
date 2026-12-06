@@ -213,7 +213,8 @@ jobs:
           sudo -E scripts/test-install.sh dist
           # The installer test runs as root (with the runner's HOME); hand the generated
           # .env and Docker's build state back to the runner user.
-          sudo chown -R "$(id -u):$(id -g)" deploy/compose/.env "${HOME}/.docker"
+          sudo chown "$(id -u):$(id -g)" deploy/compose/.env
+          if [ -d "${HOME}/.docker" ]; then sudo chown -R "$(id -u):$(id -g)" "${HOME}/.docker"; fi
       - name: Install script on other distributions (package and enrollment, no systemd)
         run: scripts/test-install-distros.sh dist
       - name: Backup and restore
