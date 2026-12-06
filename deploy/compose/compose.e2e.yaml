@@ -12,6 +12,8 @@ services:
       # Every Playwright test signs in; the limiter itself is covered by integration tests.
       Auth__RateLimitPerMinute: "200"
       Alerting__DispatchIntervalSeconds: "2"
+      # The webhook sink is on the private Compose network, which SSRF protection refuses by default.
+      Alerting__AllowedPrivateTargets: webhook-sink
 
   mailpit:
     image: axllent/mailpit:v1.34.1

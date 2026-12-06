@@ -356,6 +356,26 @@ public sealed class AlertingTests(Databases db)
     }
 
     [Fact]
+    public async Task Channels_to_private_and_metadata_addresses_are_refused_unless_the_operator_allows_them()
+    {
+        await using var app = App(db, "ssrf", new TestClock(), settings: new() { ["Alerting:AllowedPrivateTargets"] = "10.20.0.0/16, chat.internal" });
+        using var admin = await app.CreateSignedInClientAsync(Roles.Admin);
+        foreach (var url in new[]
+        {
+            "http://127.0.0.1:9099/hook", "http://localhost/hook", "http://169.254.169.254/latest/meta-data/", "http://[::1]/x",
+            "http://10.0.0.5/x", "http://192.168.1.1/x", "http://[::ffff:127.0.0.1]/x", "https://user:pw@hooks.example.com/x",
+        })
+        {
+            using var resp = await SendAsync(admin, HttpMethod.Post, "/api/v1/alerts/channels", new { name = "Hook", type = "webhook", url });
+            Assert.True(resp.StatusCode == HttpStatusCode.BadRequest, $"{url} answered {resp.StatusCode}");
+        }
+        // Allowed explicitly by the operator, and public names (checked again when sending).
+        await CreateChannelAsync(admin, new { name = "Internal range", type = "webhook", url = "http://10.20.3.4/hook" });
+        await CreateChannelAsync(admin, new { name = "Internal name", type = "webhook", url = "https://chat.internal/hook" });
+        await CreateChannelAsync(admin, new { name = "Public", type = "slack", url = "https://hooks.slack.com/services/T/B/x" });
+    }
+
+    [Fact]
     public async Task Real_senders_post_webhook_slack_and_teams_payloads_and_failed_deliveries_retry_with_backoff()
     {
         var received = new ConcurrentQueue<(string Path, string Body, string? Signature)>();
@@ -379,7 +399,12 @@ public sealed class AlertingTests(Databases db)
         await web.StartAsync(Ct);
 
         var clock = new TestClock();
-        await using var app = App(db, "senders", clock, settings: new() { ["Alerting:SecretKey"] = "test-secret-key" });
+        // The receiver is on loopback, which the SSRF protection refuses unless allowed.
+        await using var app = App(db, "senders", clock, settings: new()
+        {
+            ["Alerting:SecretKey"] = "test-secret-key",
+            ["Alerting:AllowedPrivateTargets"] = "127.0.0.1",
+        });
         await DisableDefaultRulesAsync(app);
         using var admin = await app.CreateSignedInClientAsync(Roles.Admin);
         var (_, key) = await app.EnrollAsync("machine-alert-send-1", "alert-host");

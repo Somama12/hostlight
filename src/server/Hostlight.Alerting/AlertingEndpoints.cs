@@ -104,7 +104,17 @@ public static class AlertingServiceCollectionExtensions
     {
         services.Configure<AlertingOptions>(config.GetSection(AlertingOptions.Section));
         services.Configure<SmtpOptions>(config.GetSection(SmtpOptions.Section));
-        services.AddHttpClient(NotificationSender.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(10));
+        services.AddSingleton<OutboundTargetPolicy>();
+        services.AddHttpClient(NotificationSender.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(10))
+            .ConfigurePrimaryHttpMessageHandler(sp => new SocketsHttpHandler
+            {
+                // SSRF protection: every connection goes through the policy, which checks the
+                // resolved address. Redirects are not followed, and a proxy would hide the target.
+                ConnectCallback = sp.GetRequiredService<OutboundTargetPolicy>().ConnectAsync,
+                AllowAutoRedirect = false,
+                UseProxy = false,
+                PooledConnectionLifetime = TimeSpan.FromMinutes(2),
+            });
         services.AddSingleton<SecretBox>();
         services.AddSingleton<DispatchSignal>();
         services.AddSingleton<INotificationSender, NotificationSender>();

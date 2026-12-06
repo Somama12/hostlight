@@ -36,6 +36,7 @@ builder.Services.AddHostlightIdentity(config);
 builder.Services.AddHostlightQuery();
 builder.Services.AddHostlightIngestion(config);
 builder.Services.AddHostlightAlerting(config);
+builder.Services.AddHostlightForwardedHeaders(config);
 builder.Services.AddHealthChecks()
     .AddCheck<PostgresHealthCheck>("postgres", tags: ["ready"])
     .AddCheck<ClickHouseHealthCheck>("clickhouse", tags: ["ready"]);
@@ -71,6 +72,8 @@ if (!app.Services.GetRequiredService<SecretBox>().Encrypts)
     app.Logger.LogWarning("Alerting:SecretKey (HOSTLIGHT_SECRET_KEY) is not set: notification channel settings such as webhook URLs are stored unencrypted.");
 }
 
+app.UseForwardedHeaders();
+app.UseHostlightSecurityHeaders();
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 app.UseRateLimiter();

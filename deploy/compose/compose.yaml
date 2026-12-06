@@ -36,6 +36,11 @@ services:
       Alerting__SecretKey: ${HOSTLIGHT_SECRET_KEY:-}
       Alerting__PublicUrl: ${HOSTLIGHT_PUBLIC_URL:-}
       Alerting__EvaluationIntervalSeconds: ${HOSTLIGHT_ALERT_INTERVAL:-30}
+      # Slack, Teams and webhook channels may only post to public addresses. To allow
+      # internal targets, list CIDR ranges, addresses or host names (comma-separated).
+      Alerting__AllowedPrivateTargets: ${HOSTLIGHT_ALLOWED_PRIVATE_TARGETS:-}
+      # Reverse proxies (addresses or CIDR ranges) whose X-Forwarded-For is trusted.
+      Server__TrustedProxies: ${HOSTLIGHT_TRUSTED_PROXIES:-}
       # Email notifications: set at least SMTP_HOST and SMTP_FROM in .env.
       # SMTP_SECURITY: auto (STARTTLS when offered, TLS on 465), starttls, tls or none.
       Smtp__Host: ${SMTP_HOST:-}
