@@ -14,6 +14,8 @@ ingested over OpenTelemetry and sized for a single 2 vCPU / 4 GB VM.
 
 ### Added
 
+- **Cross-browser tests**: the end-to-end suite runs a pass over the main
+  screens in Firefox and WebKit (Safari's engine) as well as Chromium.
 - **Agent** (Go, Linux, amd64 and arm64): CPU, memory, swap, load, processes,
   file systems, disk I/O and network collectors reading `/proc` and `/sys`;
   log collection from files (globs, rotation by rename and copy-truncate,

@@ -14,16 +14,25 @@ export async function signIn(page: Page, userName = adminUser, password = adminP
 }
 
 /**
+ * Collects the Content-Security-Policy violations the browser reports. Chromium and WebKit
+ * say "Content Security Policy", Firefox says "Content-Security-Policy".
+ */
+export function watchCsp(page: Page) {
+  const violations: string[] = [];
+  page.on('console', (msg) => {
+    if (msg.type() === 'error' && /Content[- ]Security[- ]Policy/i.test(msg.text())) violations.push(msg.text());
+  });
+  return violations;
+}
+
+/**
  * A test whose page is already signed in as the administrator. It also fails when the
  * browser reports a Content-Security-Policy violation, so the server's CSP header is
  * checked against every page the tests visit.
  */
 export const test = base.extend({
   page: async ({ page }, provide) => {
-    const violations: string[] = [];
-    page.on('console', (msg) => {
-      if (msg.type() === 'error' && msg.text().includes('Content Security Policy')) violations.push(msg.text());
-    });
+    const violations = watchCsp(page);
     await signIn(page);
     await provide(page);
     expect(violations, 'Content-Security-Policy violations').toEqual([]);
