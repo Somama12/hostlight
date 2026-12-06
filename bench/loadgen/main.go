@@ -50,10 +50,10 @@ func main() {
 
 func usage() {
 	fmt.Fprintln(os.Stderr, `usage:
-  loadgen enroll  -server URL -token TOKEN -hosts N -out keys.json
-  loadgen metrics -url URL [-keys keys.json] -hosts N -series S -interval 10s -duration 5m [-mode steady|max -concurrency C] -out result.json
-  loadgen logs    -url URL [-keys keys.json] -hosts N -rate LINES_PER_S -batch B -duration 5m [-mode steady|max -concurrency C] -out result.json
-  loadgen query   -server URL -user U -password P -duration 2m -concurrency C -out result.json`)
+	loadgen enroll  -server URL -token TOKEN -hosts N -out keys.json
+	loadgen metrics -url URL [-keys keys.json] -hosts N -series S -interval 10s -duration 5m [-mode steady|max -concurrency C] -out result.json
+	loadgen logs    -url URL [-keys keys.json] -hosts N -rate LINES_PER_S -batch B -duration 5m [-mode steady|max -concurrency C] -out result.json
+	loadgen query   -server URL -user U -password P -duration 2m -concurrency C -out result.json`)
 	os.Exit(2)
 }
 

@@ -49,6 +49,10 @@ for arch in "${arches[@]}"; do
     install -D -m 0640 "${pkg}/agent.example.yaml" "${d}/etc/hostlight/agent.yaml"
     install -D -m 0644 "${root}/LICENSE" "${d}/usr/share/doc/hostlight-agent/copyright"
     mkdir -p "${d}/DEBIAN"
+    # Continuation lines of a Debian description start with one space.
+    desc="$(printf ' %s\n' \
+      "Collects CPU, memory, disk, network and log data on a Linux host and sends it" \
+      "to a Hostlight server. Runs as the unprivileged hostlight user under systemd.")"
     cat >"${d}/DEBIAN/control" <<CONTROL
 Package: hostlight-agent
 Version: ${version}
@@ -60,8 +64,7 @@ Homepage: https://github.com/Somama12/hostlight
 Depends: adduser | passwd
 Installed-Size: $(du -sk "${d}" | cut -f1)
 Description: Hostlight agent: Linux host metrics and logs over OTLP
- Collects CPU, memory, disk, network and log data on a Linux host and sends it
- to a Hostlight server. Runs as the unprivileged hostlight user under systemd.
+${desc}
 CONTROL
     echo "/etc/hostlight/agent.yaml" >"${d}/DEBIAN/conffiles"
     install -m 0755 "${pkg}/scripts/postinstall.sh" "${d}/DEBIAN/postinst"

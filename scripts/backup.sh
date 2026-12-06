@@ -46,8 +46,14 @@ python3 - "${dest}/manifest.json" "$(ch "SELECT count() FROM metric_samples")" "
     "$(dc images server --format json 2>/dev/null | head -c 2000 || true)" <<'PY'
 import json, sys, datetime
 path, samples, logs, agents, image = sys.argv[1:6]
-json.dump({"format": 1, "created_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-           "metric_samples": int(samples), "logs": int(logs), "agents": int(agents), "server_image": image.strip()},
-          open(path, "w"), indent=2)
+manifest = {
+    "format": 1,
+    "created_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+    "metric_samples": int(samples),
+    "logs": int(logs),
+    "agents": int(agents),
+    "server_image": image.strip(),
+}
+json.dump(manifest, open(path, "w"), indent=2)
 PY
 du -sh "${dest}" | awk '{print "==> Backup written: " $2 " (" $1 ")"}'

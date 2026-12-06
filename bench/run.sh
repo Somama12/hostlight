@@ -113,10 +113,10 @@ r=json.load(open(sys.argv[1])); f=lambda s: d.datetime.fromisoformat(s.replace('
 print(f'{f(r[\"started_at\"]):.3f} {f(r[\"ended_at\"]) + 5:.3f}')" "$3")
   if [[ "${kind}" == metrics ]]; then
     q="SELECT count() AS stored_rows, uniqExact(series_id, ts) AS distinct_rows FROM metric_samples
-       WHERE metric_name LIKE 'bench.%' AND ts >= toDateTime64(${from}, 3) AND ts <= toDateTime64(${to}, 3) FORMAT JSONEachRow"
+        WHERE metric_name LIKE 'bench.%' AND ts >= toDateTime64(${from}, 3) AND ts <= toDateTime64(${to}, 3) FORMAT JSONEachRow"
   else
     q="SELECT count() AS stored_rows, uniqExact(body) AS distinct_rows FROM logs
-       WHERE service_name = 'bench' AND ts >= toDateTime64(${from}, 9) AND ts <= toDateTime64(${to}, 9) FORMAT JSONEachRow"
+        WHERE service_name = 'bench' AND ts >= toDateTime64(${from}, 9) AND ts <= toDateTime64(${to}, 9) FORMAT JSONEachRow"
   fi
   ch "${q}" | python3 -c "import json,sys; r=json.loads(sys.stdin.read()); r['name']='${name}'; print(json.dumps(r))" >>"${out}/verify.jsonl"
 }

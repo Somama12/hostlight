@@ -124,10 +124,15 @@ def main():
     except OSError:
         pass
 
-    res = {"schema": 1, "system": load_json(os.path.join(out_dir, "system.json"), {"name": "hostlight"}),
-           "environment": {k: env.get(k) for k in ("vcpus", "cpu_model", "memory_bytes", "kernel", "os", "docker", "azure_vm_size", "git_commit")},
-           "ingest": {}, "query": {}, "resources": {}, "recovery": {}, "sustained": {}, "storage": load_jsonl(os.path.join(out_dir, "storage.jsonl")),
-           "events": events}
+    env_keys = ("vcpus", "cpu_model", "memory_bytes", "kernel", "os", "docker", "azure_vm_size", "git_commit")
+    res = {
+        "schema": 1,
+        "system": load_json(os.path.join(out_dir, "system.json"), {"name": "hostlight"}),
+        "environment": {k: env.get(k) for k in env_keys},
+        "ingest": {}, "query": {}, "resources": {}, "recovery": {}, "sustained": {},
+        "storage": load_jsonl(os.path.join(out_dir, "storage.jsonl")),
+        "events": events,
+    }
 
     for ph in phases:
         res["resources"][ph["name"]] = resources(samples, ph["start"], ph["end"])
@@ -190,18 +195,23 @@ def fmt(x, unit=""):
 
 def markdown(res):
     e = res["environment"]
-    lines = [f"# Benchmark results: {res['system'].get('name', 'hostlight')}", "",
-             f"Machine: {e.get('vcpus')} vCPU ({e.get('cpu_model')}), {fmt(round((e.get('memory_bytes') or 0) / 2**30, 2))} GiB RAM, "
-             f"{e.get('os')}, kernel {e.get('kernel')}, Docker {e.get('docker')}"
-             + (f", Azure size {e['azure_vm_size']}" if e.get("azure_vm_size") else "") + f". Commit `{(e.get('git_commit') or '')[:12]}`.", ""]
+    gib = fmt(round((e.get('memory_bytes') or 0) / 2**30, 2))
+    machine = (f"Machine: {e.get('vcpus')} vCPU ({e.get('cpu_model')}), {gib} GiB RAM, "
+               f"{e.get('os')}, kernel {e.get('kernel')}, Docker {e.get('docker')}")
+    if e.get("azure_vm_size"):
+        machine += f", Azure size {e['azure_vm_size']}"
+    machine += f". Commit `{(e.get('git_commit') or '')[:12]}`."
+    lines = [f"# Benchmark results: {res['system'].get('name', 'hostlight')}", "", machine, ""]
     if res["ingest"]:
         lines += ["## Ingestion", "",
                   "| Scenario | Mode | Acked/s | Offered | Acked | Rejected | Never acked | Stored | Missing | Duplicates | p50 ms | p95 ms | p99 ms | Failed attempts |",
                   "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
         for name, i in res["ingest"].items():
             lat = i.get("request_latency_ms") or {}
-            lines.append(f"| {name} | {i['mode']} | {fmt(i['acked_per_s'])} | {fmt(i['offered'])} | {fmt(i['acked'])} | {fmt(i['rejected'])} | {fmt(i['gave_up'])} | "
-                         f"{fmt(i['stored_rows'])} | {fmt(i['missing'])} | {fmt(i['duplicates'])} | {fmt(lat.get('p50'))} | {fmt(lat.get('p95'))} | {fmt(lat.get('p99'))} | {fmt(i['failed_attempts'])} |")
+            cells = [name, i["mode"], fmt(i["acked_per_s"]), fmt(i["offered"]), fmt(i["acked"]), fmt(i["rejected"]),
+                     fmt(i["gave_up"]), fmt(i["stored_rows"]), fmt(i["missing"]), fmt(i["duplicates"]),
+                     fmt(lat.get("p50")), fmt(lat.get("p95")), fmt(lat.get("p99")), fmt(i["failed_attempts"])]
+            lines.append("| " + " | ".join(cells) + " |")
         lines.append("")
     if res["query"]:
         lines += ["## Query latency (dashboard API, signed in, while agent-like ingestion continues)", "",

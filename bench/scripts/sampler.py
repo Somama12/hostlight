@@ -34,8 +34,12 @@ def containers():
     result = {}
     for line in out.splitlines():
         cid, name = line.split(" ", 1)
-        for base in (f"/sys/fs/cgroup/system.slice/docker-{cid}.scope", f"/sys/fs/cgroup/docker/{cid}",
-                     f"/sys/fs/cgroup/memory/docker/{cid}"):
+        bases = (
+            f"/sys/fs/cgroup/system.slice/docker-{cid}.scope",
+            f"/sys/fs/cgroup/docker/{cid}",
+            f"/sys/fs/cgroup/memory/docker/{cid}",
+        )
+        for base in bases:
             if os.path.isdir(base):
                 result[name] = base
                 break
