@@ -89,6 +89,13 @@ starts it again, and prints resource usage. Set `E2E_SCREENSHOTS=dir` to save
 screenshots. Playwright needs Chromium (`npx playwright install chromium`).
 CI runs the same script.
 
+Set `E2E_BROWSERS=chromium,firefox,webkit` to also run the cross-browser pass
+(`e2e/browsers.spec.ts`: sign-in form and cookie, host charts, log search and
+live tail over server-sent events, settings forms, alert rule form, CSP and
+script errors) in Firefox and WebKit, the engine behind Safari. Chromium runs
+every spec. Install the engines first:
+`npx playwright install --with-deps chromium firefox webkit`. CI runs all three.
+
 ## Development databases
 
 ClickHouse and PostgreSQL alone, sized for the 2 vCPU / 4 GB target:

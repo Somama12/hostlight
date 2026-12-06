@@ -235,7 +235,8 @@ All results from runs on 2026-12-05 in the cloud workspace (Ubuntu 24.04,
 - [ ] OpenAPI document for the REST API
 - [ ] Run on an actual 2 vCPU / 4 GB VM and the 7-day stability run
 - [x] Ingest keys for OTel SDKs and Collectors (carried over from M1; built in M5)
-- [ ] Dashboard verified on Safari and Firefox (only Chromium tested)
+- [x] Dashboard verified on Firefox and WebKit (Safari's engine) by the
+      cross-browser e2e pass (M5); real Safari on macOS not tested
 
 ## M2.1 - User accounts and sign-in
 

@@ -155,7 +155,7 @@ jobs:
   e2e:
     name: End-to-end (agent on runner -> Compose stack -> browser)
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 35
     needs: [agent, server, web]
     steps:
       - uses: actions/checkout@v7
@@ -168,15 +168,17 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: src/web/package-lock.json
-      - name: Install web dependencies and Chromium
+      - name: Install web dependencies and browsers
         working-directory: src/web
         run: |
           npm ci --no-audit --no-fund
-          npx playwright install --with-deps chromium
+          npx playwright install --with-deps chromium firefox webkit
       - name: Run end-to-end check
         run: ./scripts/e2e.sh 60
         env:
           E2E_SCREENSHOTS: ${{ github.workspace }}/e2e-screenshots
+          # Chromium runs every spec; Firefox and WebKit (Safari's engine) run e2e/browsers.spec.ts.
+          E2E_BROWSERS: chromium,firefox,webkit
       - name: Screenshots and Playwright report
         if: always()
         uses: actions/upload-artifact@v7
