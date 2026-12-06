@@ -418,7 +418,7 @@ error) and `alert_silences`. Planned core entities:
 `environments`, `agents` (id, host identity, version, last_heartbeat, key hash,
 environment), `enrollment_tokens` (hash, expiry, max uses), `dashboards`
 (JSON layout with schema version), `notification_channels` (config, secrets
-encrypted at rest), `alert_rules`, `alert_states`, `alert_events`, `audit_log`.
+encrypted at rest), `alert_rules`, `alert_states`, `alert_events`, `audit_events` (built in M5).
 
 ## 7. Agent registration and identity
 
@@ -616,8 +616,15 @@ read-only root filesystem and `no-new-privileges`).
   `Permissions-Policy`; the Playwright suite fails on any CSP violation.
   `X-Forwarded-For` is honored only from proxies listed in
   `HOSTLIGHT_TRUSTED_PROXIES`, so the sign-in rate limit works behind a reverse
-  proxy without letting clients fake their address. Not yet built: per-user
-  query rate limits, audit log of sign-ins and user changes. Query endpoints accept no SQL; names in
+  proxy without letting clients fake their address. An audit log (M5, table
+  `audit_events`, `GET /api/v1/audit-events`, page **Administration > Audit
+  log**) records sign-ins (including failures and lockouts), sign-outs, password
+  changes, user, API key, enrollment token and agent changes, and alert rule,
+  channel and silence changes, with actor, client address and target, never
+  secrets. Entries are written in their own transaction after the change
+  succeeds (a failed audit write is logged, it does not fail the change) and
+  pruned after `Audit:RetentionDays` (365). Not yet built: per-user query rate
+  limits. Query endpoints accept no SQL; names in
   query parameters are restricted to `[A-Za-z0-9_.-:/]`, and all values are
   ClickHouse server-side parameters.
 * Supply chain: Dependabot, `dotnet list package --vulnerable`, `govulncheck`,

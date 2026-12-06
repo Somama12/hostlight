@@ -16,6 +16,7 @@ public sealed class HostlightDbContext(DbContextOptions<HostlightDbContext> opti
     public DbSet<NotificationChannel> NotificationChannels => Set<NotificationChannel>();
     public DbSet<NotificationDelivery> NotificationDeliveries => Set<NotificationDelivery>();
     public DbSet<AlertSilence> AlertSilences => Set<AlertSilence>();
+    public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -59,6 +60,22 @@ public sealed class HostlightDbContext(DbContextOptions<HostlightDbContext> opti
             e.Property(x => x.KeyDisplayPrefix).HasMaxLength(32);
             e.Property(x => x.CreatedBy).HasMaxLength(64);
             e.HasIndex(x => x.KeyHash).IsUnique();
+        });
+        modelBuilder.Entity<AuditEvent>(e =>
+        {
+            e.ToTable("audit_events");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).UseIdentityAlwaysColumn();
+            e.Property(x => x.TenantId).HasMaxLength(64);
+            e.Property(x => x.Actor).HasMaxLength(128);
+            e.Property(x => x.IpAddress).HasMaxLength(64);
+            e.Property(x => x.Action).HasMaxLength(64);
+            e.Property(x => x.TargetType).HasMaxLength(32);
+            e.Property(x => x.TargetId).HasMaxLength(64);
+            e.Property(x => x.TargetName).HasMaxLength(256);
+            e.Property(x => x.Details).HasColumnType("jsonb");
+            e.HasIndex(x => new { x.TenantId, x.Id });
+            e.HasIndex(x => x.At);
         });
         modelBuilder.Entity<User>(e =>
         {

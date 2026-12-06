@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { IngestKey, SessionResponse, User } from '../api/types';
+import type { AuditEvent, IngestKey, SessionResponse, User } from '../api/types';
 import { safeRedirect, passwordProblem } from '../lib/session';
 import { jsonResponse, renderAt } from '../test/render';
 
@@ -244,6 +244,66 @@ describe('API keys', () => {
     await user.click(screen.getByRole('button', { name: 'Revoke checkout' }));
     await user.click(screen.getByRole('button', { name: 'Revoke checkout' }));
     await waitFor(() => expect(calls.some((c) => c.method === 'DELETE' && c.url === '/api/v1/ingest-keys/k1')).toBe(true));
+  });
+});
+
+describe('audit log', () => {
+  const ev = (id: number, action: string, extra: Partial<AuditEvent> = {}): AuditEvent => ({
+    id,
+    at: new Date().toISOString(),
+    actor: 'ada',
+    actor_user_id: 'u1',
+    ip_address: '203.0.113.7',
+    action,
+    target_type: null,
+    target_id: null,
+    target_name: null,
+    details: null,
+    ...extra,
+  });
+
+  it('is hidden from viewers', async () => {
+    mockApi({ 'GET /api/v1/auth/session': session({ user: viewer }), 'GET /api/v1/hosts': emptyHosts });
+    const { router } = renderAt('/settings/audit');
+    expect(await screen.findByTestId('no-hosts')).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/hosts');
+    expect(screen.queryByRole('link', { name: 'Audit log' })).not.toBeInTheDocument();
+  });
+
+  it('lists entries, filters by area and loads older pages', async () => {
+    const calls = mockApi({
+      'GET /api/v1/auth/session': session({ user: admin }),
+      'GET /api/v1/audit-events': (init) => {
+        void init;
+        const url = calls[calls.length - 1]!.url;
+        if (url.includes('cursor=2')) return jsonResponse({ events: [ev(1, 'auth.sign_in')], next_cursor: null });
+        if (url.includes('action=user')) return jsonResponse({ events: [ev(5, 'user.deleted', { target_name: 'bob' })], next_cursor: null });
+        return jsonResponse({
+          events: [
+            ev(3, 'user.created', { target_name: 'vic', details: { role: 'viewer' } }),
+            ev(2, 'auth.sign_in_failed', { actor: 'mallory', actor_user_id: null }),
+          ],
+          next_cursor: '2',
+        });
+      },
+    });
+    renderAt('/settings/audit');
+    const table = await screen.findByTestId('audit-table');
+    const rows = within(table).getAllByRole('row');
+    expect(rows[1]).toHaveTextContent('Created user vic');
+    expect(rows[1]).toHaveTextContent('role: viewer');
+    expect(rows[1]).toHaveTextContent('203.0.113.7');
+    expect(rows[2]).toHaveTextContent('mallory');
+    expect(rows[2]).toHaveTextContent('Failed to sign in');
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Load older entries' }));
+    await waitFor(() => expect(within(screen.getByTestId('audit-table')).getAllByRole('row')).toHaveLength(4));
+    expect(screen.queryByRole('button', { name: 'Load older entries' })).not.toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText('Show'), 'user');
+    await waitFor(() => expect(screen.getByTestId('audit-table')).toHaveTextContent('Deleted user bob'));
+    expect(calls.some((c) => c.url.includes('action=user'))).toBe(true);
   });
 });
 

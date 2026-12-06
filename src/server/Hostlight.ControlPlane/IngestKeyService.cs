@@ -48,13 +48,13 @@ public sealed class IngestKeyService(HostlightDbContext db, TimeProvider time, I
         return (new CreatedIngestKey(View(key), secret), null);
     }
 
-    /// <summary>Revokes a key. It stops working on this server at once (the cached lookup is dropped).</summary>
-    public async Task<bool> RevokeAsync(Guid id, CancellationToken ct = default)
+    /// <summary>Revokes a key and returns it (null when no key has this id). It stops working on this server at once (the cached lookup is dropped).</summary>
+    public async Task<IngestKeyView?> RevokeAsync(Guid id, CancellationToken ct = default)
     {
         var key = await db.IngestKeys.SingleOrDefaultAsync(k => k.Id == id && k.TenantId == Tenants.Default, ct).ConfigureAwait(false);
         if (key is null)
         {
-            return false;
+            return null;
         }
         if (key.RevokedAt is null)
         {
@@ -62,7 +62,7 @@ public sealed class IngestKeyService(HostlightDbContext db, TimeProvider time, I
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
         }
         cache.Remove(AgentAuthenticator.CacheKey(key.KeyHash));
-        return true;
+        return View(key);
     }
 
     /// <summary>Finds an active key by hash and records when it was used.</summary>

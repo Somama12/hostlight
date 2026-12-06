@@ -60,13 +60,16 @@ public static class IdentityEndpoints
         return Results.Ok(new SessionResponse(setupRequired, user is null ? null : Info(user)));
     }
 
-    private static async Task<IResult> SetupAsync(HttpContext http, SetupRequest req, UserService svc, IOptions<AuthOptions> options, CancellationToken ct)
+    private static async Task<IResult> SetupAsync(HttpContext http, SetupRequest req, UserService svc, IOptions<AuthOptions> options, IAuditLog audit,
+        CancellationToken ct)
     {
         var result = await svc.SetupAsync(req.SetupCode, req.UserName, req.DisplayName, req.Password,
             UserAgent(http), Ip(http), ct).ConfigureAwait(false);
         switch (result)
         {
             case SetupResult.Success s:
+                await audit.RecordAsync(new AuditEntry(AuditActions.SetupCompleted, "user", s.Session.User.UserId.ToString(), s.Session.User.UserName,
+                    Actor: s.Session.User.UserName, ActorUserId: s.Session.User.UserId)).ConfigureAwait(false);
                 SetCookie(http, s.Session, options.Value);
                 return Results.Ok(new SessionResponse(false, Info(s.Session.User)));
             case SetupResult.WrongCode:
@@ -82,9 +85,18 @@ public static class IdentityEndpoints
         }
     }
 
-    private static async Task<IResult> LoginAsync(HttpContext http, LoginRequest req, UserService svc, IOptions<AuthOptions> options, CancellationToken ct)
+    private static async Task<IResult> LoginAsync(HttpContext http, LoginRequest req, UserService svc, IOptions<AuthOptions> options, IAuditLog audit,
+        CancellationToken ct)
     {
         var result = await svc.LoginAsync(req.UserName, req.Password, UserAgent(http), Ip(http), ct).ConfigureAwait(false);
+        // Failed attempts record the name as typed (normalized), which may not be an existing user.
+        var attempted = UserService.NormalizeUserName(req.UserName) is { Length: > 0 } n ? n : "(empty)";
+        await audit.RecordAsync(result switch
+        {
+            LoginResult.Success s => new AuditEntry(AuditActions.SignedIn, Actor: s.Session.User.UserName, ActorUserId: s.Session.User.UserId),
+            LoginResult.LockedOut => new AuditEntry(AuditActions.SignInLocked, Actor: attempted),
+            _ => new AuditEntry(AuditActions.SignInFailed, Actor: attempted),
+        }).ConfigureAwait(false);
         switch (result)
         {
             case LoginResult.Success s:
@@ -100,17 +112,27 @@ public static class IdentityEndpoints
         }
     }
 
-    private static async Task<IResult> LogoutAsync(HttpContext http, UserService svc, CancellationToken ct)
+    private static async Task<IResult> LogoutAsync(HttpContext http, UserService svc, IAuditLog audit, CancellationToken ct)
     {
+        var result = await http.AuthenticateAsync(SessionAuthenticationHandler.SchemeName).ConfigureAwait(false);
+        if (result.Succeeded && SessionAuthenticationHandler.FromPrincipal(result.Principal) is { } who)
+        {
+            await audit.RecordAsync(new AuditEntry(AuditActions.SignedOut, Actor: who.UserName, ActorUserId: who.UserId)).ConfigureAwait(false);
+        }
         await svc.RevokeSessionAsync(http.Request.Cookies[SessionAuthenticationHandler.CookieName], ct).ConfigureAwait(false);
         DeleteCookie(http);
         return Results.NoContent();
     }
 
-    private static async Task<IResult> ChangePasswordAsync(HttpContext http, ChangePasswordRequest req, UserService svc, CancellationToken ct)
+    private static async Task<IResult> ChangePasswordAsync(HttpContext http, ChangePasswordRequest req, UserService svc, IAuditLog audit, CancellationToken ct)
     {
         var who = SessionAuthenticationHandler.FromPrincipal(http.User)!;
-        return await svc.ChangePasswordAsync(who, req.CurrentPassword, req.NewPassword, ct).ConfigureAwait(false) switch
+        var result = await svc.ChangePasswordAsync(who, req.CurrentPassword, req.NewPassword, ct).ConfigureAwait(false);
+        if (result is UserChangeResult.Success)
+        {
+            await audit.RecordAsync(new AuditEntry(AuditActions.PasswordChanged, "user", who.UserId.ToString(), who.UserName)).ConfigureAwait(false);
+        }
+        return result switch
         {
             UserChangeResult.Success => Results.NoContent(),
             UserChangeResult.Invalid i => Invalid(i.Detail),
@@ -118,19 +140,34 @@ public static class IdentityEndpoints
         };
     }
 
-    private static async Task<IResult> CreateUserAsync(CreateUserRequest req, UserService svc, CancellationToken ct) =>
-        await svc.CreateUserAsync(req.UserName, req.DisplayName, req.Password, req.Role, ct).ConfigureAwait(false) switch
+    private static async Task<IResult> CreateUserAsync(CreateUserRequest req, UserService svc, IAuditLog audit, CancellationToken ct)
+    {
+        var result = await svc.CreateUserAsync(req.UserName, req.DisplayName, req.Password, req.Role, ct).ConfigureAwait(false);
+        if (result is UserChangeResult.Success created)
+        {
+            await audit.RecordAsync(UserCreated(created.User)).ConfigureAwait(false);
+        }
+        return result switch
         {
             UserChangeResult.Success s => Results.Created($"/api/v1/users/{s.User.Id}", s.User),
             UserChangeResult.Conflict c => Results.Problem(statusCode: StatusCodes.Status409Conflict, title: "User exists", detail: c.Detail),
             UserChangeResult.Invalid i => Invalid(i.Detail),
             _ => throw new InvalidOperationException("Unexpected result."),
         };
+    }
 
-    private static async Task<IResult> DeleteUserAsync(HttpContext http, Guid id, UserService svc, CancellationToken ct)
+    public static AuditEntry UserCreated(UserView u) =>
+        new(AuditActions.UserCreated, "user", u.Id.ToString(), u.UserName, new Dictionary<string, string> { ["role"] = u.Role });
+
+    private static async Task<IResult> DeleteUserAsync(HttpContext http, Guid id, UserService svc, IAuditLog audit, CancellationToken ct)
     {
         var who = SessionAuthenticationHandler.FromPrincipal(http.User)!;
-        return await svc.DeleteUserAsync(id, who.UserId, ct).ConfigureAwait(false) switch
+        var result = await svc.DeleteUserAsync(id, who.UserId, ct).ConfigureAwait(false);
+        if (result is UserChangeResult.Success deleted)
+        {
+            await audit.RecordAsync(new AuditEntry(AuditActions.UserDeleted, "user", deleted.User.Id.ToString(), deleted.User.UserName)).ConfigureAwait(false);
+        }
+        return result switch
         {
             UserChangeResult.Success => Results.NoContent(),
             UserChangeResult.NotFound => Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "User not found", detail: "No user has this id."),

@@ -21,6 +21,7 @@ import type {
   User,
   UserListResponse,
   IngestKeyListResponse,
+  AuditEventsResponse,
   CreatedIngestKey,
 } from './types';
 
@@ -117,6 +118,12 @@ export const api = {
   },
   deleteUser(id: string) {
     return request<void>(`/api/v1/users/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  },
+  auditEvents(params: { cursor?: string | null; action?: string; limit?: number }, signal?: AbortSignal) {
+    const q = new URLSearchParams({ limit: String(params.limit ?? 100) });
+    if (params.cursor) q.set('cursor', params.cursor);
+    if (params.action) q.set('action', params.action);
+    return getJson<AuditEventsResponse>(`/api/v1/audit-events?${q}`, signal);
   },
   ingestKeys(signal?: AbortSignal) {
     return getJson<IngestKeyListResponse>('/api/v1/ingest-keys', signal);

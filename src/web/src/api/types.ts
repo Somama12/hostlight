@@ -137,6 +137,25 @@ export interface IngestKeyListResponse {
   keys: IngestKey[];
 }
 
+/** One audit log entry (GET /api/v1/audit-events), newest first. */
+export interface AuditEvent {
+  id: number;
+  at: string;
+  actor: string;
+  actor_user_id: string | null;
+  ip_address: string | null;
+  action: string;
+  target_type: string | null;
+  target_id: string | null;
+  target_name: string | null;
+  details: Record<string, string> | null;
+}
+
+export interface AuditEventsResponse {
+  events: AuditEvent[];
+  next_cursor: string | null;
+}
+
 /** Returned once by POST /api/v1/ingest-keys. */
 export interface CreatedIngestKey {
   key: IngestKey;

@@ -29,6 +29,9 @@ ingested over OpenTelemetry and sized for a single 2 vCPU / 4 GB VM.
   `ingest-keys` CLI), request limits,
   partial success and deduplication of retried batches; ClickHouse storage with
   15-day metric and 7-day log retention; PostgreSQL for users, agents and alerts.
+- **Audit log**: sign-ins (including failures), user, API key, agent and
+  alerting changes with actor, address and target, under Administration >
+  Audit log and `GET /api/v1/audit-events`; kept 365 days by default.
 - **Dashboard**: host list with status and latest values; per-host charts for
   CPU, load, memory, swap, disks, file systems and network from 15 minutes to
   7 days; log search with filters, volume chart and live tail.

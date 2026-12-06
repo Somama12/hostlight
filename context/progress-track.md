@@ -48,7 +48,7 @@ Last updated: 2026-12-06 (M5)
 4. **Docker image builds in the cloud workspace** need the workspace proxy CA
    injected locally (not committed); GitHub runners build the Dockerfile as is.
 5. **Authentication:** built in M2.1 (ADR-016, accepted 2026-12-06). Still missing:
-   API keys for automation, audit log, OIDC (M7).
+   API keys for automation, OIDC (M7). Audit log and ingest keys built in M5.
 6. **Repository visibility:** private since 2026-12-06 at the maintainer's request.
 7. **Alerting (M4):** ADR-017 accepted 2026-12-06. Private-address protection
    for webhook targets done in M5. Still missing: repeat notifications for long-firing alerts,
@@ -276,7 +276,7 @@ All results from runs on 2026-12-06 in the cloud workspace (Ubuntu 24.04,
       and PostgreSQL outages with the same session surviving). Idle memory:
       server 179 MiB, PostgreSQL 24 MiB, ClickHouse 108 MiB, agent 14.3 MiB.
 - [ ] API keys for scripts and automation
-- [ ] Audit log of sign-ins and user changes
+- [x] Audit log of sign-ins and user changes (M5)
 - [ ] Changing a user's role in the UI (delete and re-add for now)
 - [ ] Content-Security-Policy header
 
@@ -416,6 +416,11 @@ Status: in progress (2026-12-06). Benchmarks paused at the maintainer's request
       a sent `hostlight.agent.id` is dropped. Guide:
       `docs/deployment/opentelemetry.md`. Tests: 4 integration, 2 web.
       Metrics from keys are stored but not charted yet (dashboard is per agent host).
+- [x] Audit log: sign-ins and failures, sign-outs, passwords, users, API keys,
+      enrollment tokens, agents, alert rules, channels, silences (web and CLI),
+      page **Administration > Audit log**, `GET /api/v1/audit-events`, pruned
+      after `Audit:RetentionDays` (365). Tests: 2 integration (incl. no secrets
+      in entries), 2 web.
 - [ ] Performance tests against targets on the 2 vCPU / 4 GB VM (paused)
 - [ ] Code of Conduct contact (maintainer)
 - [ ] ADR-018 review (maintainer)
@@ -430,7 +435,7 @@ Status: in progress (2026-12-06). Benchmarks paused at the maintainer's request
 
 ## M7 - Production hardening
 
-- [ ] OIDC SSO, finer RBAC, audit log
+- [ ] OIDC SSO, finer RBAC (audit log built in M5)
 - [ ] Rate limiting and per-tenant quotas
 - [ ] Signed release artifacts, SBOM
 - [ ] Windows agent; macOS agent
@@ -447,4 +452,4 @@ Status: in progress (2026-12-06). Benchmarks paused at the maintainer's request
 - 2026-12-06: M2.1 user accounts merged (PR #11); M4 alerting built and verified ahead of M3.
 - 2026-12-06: M3 logs built and verified: file and journald collection, search, live tail (ADR-018 proposed).
 - 2026-12-06: M5 release readiness: security fixes merged (PR #15), packages, installer, backup and
-  restore, docs; benchmark suite built, runs paused. API keys for OpenTelemetry SDKs and Collectors.
+  restore, docs; benchmark suite built, runs paused. API keys for OpenTelemetry SDKs and Collectors. Audit log.

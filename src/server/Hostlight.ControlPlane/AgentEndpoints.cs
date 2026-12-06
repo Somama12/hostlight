@@ -18,9 +18,15 @@ public static class AgentEndpoints
     {
         var g = app.MapGroup("/api/v1/agents");
 
-        g.MapPost("/enroll", async (EnrollRequest req, AgentService svc, CancellationToken ct) =>
+        g.MapPost("/enroll", async (EnrollRequest req, AgentService svc, IAuditLog audit, CancellationToken ct) =>
         {
             var result = await svc.EnrollAsync(req.Token, req.Host, req.AgentVersion, ct).ConfigureAwait(false);
+            if (result is EnrollResult.Success enrolled)
+            {
+                // The actor is the agent itself; the token it used is in the details.
+                await audit.RecordAsync(new AuditEntry(AuditActions.AgentEnrolled, "agent", enrolled.AgentId.ToString(), req.Host?.HostName,
+                    new Dictionary<string, string> { ["agent_version"] = req.AgentVersion ?? "" }, Actor: "agent")).ConfigureAwait(false);
+            }
             return result switch
             {
                 EnrollResult.Success s => Results.Ok(new EnrollResponse(s.AgentId, s.AgentKey)),

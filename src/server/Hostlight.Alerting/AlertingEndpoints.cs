@@ -32,28 +32,47 @@ public static class AlertingEndpoints
         g.MapGet("/rules", async (AlertingService svc, CancellationToken ct) => Results.Ok(new RuleListResponse(await svc.ListRulesAsync(ct).ConfigureAwait(false))));
         g.MapGet("/rules/{id:guid}", async (Guid id, AlertingService svc, CancellationToken ct) =>
             await svc.GetRuleAsync(id, ct).ConfigureAwait(false) is { } r ? Results.Ok(r) : NotFound("Rule"));
-        g.MapPost("/rules", async (RuleInput input, AlertingService svc, CancellationToken ct) =>
-            ToResult(await svc.CreateRuleAsync(input, ct).ConfigureAwait(false), "Rule", r => Results.Created($"/api/v1/alerts/rules/{r.Id}", r)))
+        g.MapPost("/rules", async (RuleInput input, AlertingService svc, IAuditLog audit, CancellationToken ct) =>
+            ToResult(await Audited(await svc.CreateRuleAsync(input, ct).ConfigureAwait(false), audit, r => RuleEntry(AuditActions.AlertRuleCreated, r)).ConfigureAwait(false),
+                "Rule", r => Results.Created($"/api/v1/alerts/rules/{r.Id}", r)))
             .RequireAuthorization(AuthPolicies.Admin);
-        g.MapPut("/rules/{id:guid}", async (Guid id, RuleInput input, AlertingService svc, CancellationToken ct) =>
-            ToResult(await svc.UpdateRuleAsync(id, input, ct).ConfigureAwait(false), "Rule", Results.Ok))
+        g.MapPut("/rules/{id:guid}", async (Guid id, RuleInput input, AlertingService svc, IAuditLog audit, CancellationToken ct) =>
+            ToResult(await Audited(await svc.UpdateRuleAsync(id, input, ct).ConfigureAwait(false), audit, r => RuleEntry(AuditActions.AlertRuleUpdated, r)).ConfigureAwait(false),
+                "Rule", Results.Ok))
             .RequireAuthorization(AuthPolicies.Admin);
-        g.MapDelete("/rules/{id:guid}", async (Guid id, AlertingService svc, CancellationToken ct) =>
-            await svc.DeleteRuleAsync(id, ct).ConfigureAwait(false) ? Results.NoContent() : NotFound("Rule"))
-            .RequireAuthorization(AuthPolicies.Admin);
+        g.MapDelete("/rules/{id:guid}", async (Guid id, AlertingService svc, IAuditLog audit, CancellationToken ct) =>
+        {
+            var name = (await svc.GetRuleAsync(id, ct).ConfigureAwait(false))?.Name;
+            if (!await svc.DeleteRuleAsync(id, ct).ConfigureAwait(false))
+            {
+                return NotFound("Rule");
+            }
+            await audit.RecordAsync(new AuditEntry(AuditActions.AlertRuleDeleted, "alert_rule", id.ToString(), name)).ConfigureAwait(false);
+            return Results.NoContent();
+        }).RequireAuthorization(AuthPolicies.Admin);
 
         g.MapGet("/channels", async (AlertingService svc, CancellationToken ct) => Results.Ok(await svc.ListChannelsAsync(ct).ConfigureAwait(false)));
-        g.MapPost("/channels", async (ChannelInput input, AlertingService svc, CancellationToken ct) =>
-            ToResult(await svc.CreateChannelAsync(input, ct).ConfigureAwait(false), "Channel", c => Results.Created($"/api/v1/alerts/channels/{c.Id}", c)))
+        g.MapPost("/channels", async (ChannelInput input, AlertingService svc, IAuditLog audit, CancellationToken ct) =>
+            ToResult(await Audited(await svc.CreateChannelAsync(input, ct).ConfigureAwait(false), audit, c => ChannelEntry(AuditActions.ChannelCreated, c)).ConfigureAwait(false), "Channel", c => Results.Created($"/api/v1/alerts/channels/{c.Id}", c)))
             .RequireAuthorization(AuthPolicies.Admin);
-        g.MapPut("/channels/{id:guid}", async (Guid id, ChannelInput input, AlertingService svc, CancellationToken ct) =>
-            ToResult(await svc.UpdateChannelAsync(id, input, ct).ConfigureAwait(false), "Channel", Results.Ok))
+        g.MapPut("/channels/{id:guid}", async (Guid id, ChannelInput input, AlertingService svc, IAuditLog audit, CancellationToken ct) =>
+            ToResult(await Audited(await svc.UpdateChannelAsync(id, input, ct).ConfigureAwait(false), audit, c => ChannelEntry(AuditActions.ChannelUpdated, c)).ConfigureAwait(false),
+                "Channel", Results.Ok))
             .RequireAuthorization(AuthPolicies.Admin);
-        g.MapDelete("/channels/{id:guid}", async (Guid id, AlertingService svc, CancellationToken ct) =>
-            await svc.DeleteChannelAsync(id, ct).ConfigureAwait(false) ? Results.NoContent() : NotFound("Channel"))
-            .RequireAuthorization(AuthPolicies.Admin);
-        g.MapPost("/channels/{id:guid}/test", async (Guid id, HttpContext http, AlertingService svc, CancellationToken ct) =>
-            ToResult(await svc.TestChannelAsync(id, http.User.Identity?.Name ?? "an administrator", ct).ConfigureAwait(false), "Channel",
+        g.MapDelete("/channels/{id:guid}", async (Guid id, AlertingService svc, IAuditLog audit, CancellationToken ct) =>
+        {
+            var name = (await svc.ListChannelsAsync(ct).ConfigureAwait(false)).Channels.FirstOrDefault(c => c.Id == id)?.Name;
+            if (!await svc.DeleteChannelAsync(id, ct).ConfigureAwait(false))
+            {
+                return NotFound("Channel");
+            }
+            await audit.RecordAsync(new AuditEntry(AuditActions.ChannelDeleted, "channel", id.ToString(), name)).ConfigureAwait(false);
+            return Results.NoContent();
+        }).RequireAuthorization(AuthPolicies.Admin);
+        g.MapPost("/channels/{id:guid}/test", async (Guid id, HttpContext http, AlertingService svc, IAuditLog audit, CancellationToken ct) =>
+            ToResult(await Audited(await svc.TestChannelAsync(id, http.User.Identity?.Name ?? "an administrator", ct).ConfigureAwait(false), audit,
+                    e => new AuditEntry(AuditActions.ChannelTested, "channel", id.ToString(),
+                        Details: new Dictionary<string, string> { ["result"] = e is null ? "sent" : "failed" })).ConfigureAwait(false), "Channel",
                 e => Results.Ok(new TestResult(e is null, e))))
             .RequireAuthorization(AuthPolicies.Admin);
         g.MapGet("/deliveries", async (string? status, int? limit, AlertingService svc, CancellationToken ct) =>
@@ -62,15 +81,51 @@ public static class AlertingEndpoints
 
         g.MapGet("/silences", async (AlertingService svc, CancellationToken ct) =>
             Results.Ok(new SilenceListResponse(await svc.ListSilencesAsync(ct).ConfigureAwait(false))));
-        g.MapPost("/silences", async (SilenceInput input, HttpContext http, AlertingService svc, CancellationToken ct) =>
-            ToResult(await svc.CreateSilenceAsync(input, http.User.Identity?.Name ?? "unknown", ct).ConfigureAwait(false), "Silence",
+        g.MapPost("/silences", async (SilenceInput input, HttpContext http, AlertingService svc, IAuditLog audit, CancellationToken ct) =>
+            ToResult(await Audited(await svc.CreateSilenceAsync(input, http.User.Identity?.Name ?? "unknown", ct).ConfigureAwait(false), audit,
+                    s => new AuditEntry(AuditActions.SilenceCreated, "silence", s.Id.ToString(), s.Comment, new Dictionary<string, string>
+                    {
+                        ["rule"] = s.RuleName ?? "all rules",
+                        ["host"] = s.HostName ?? "all hosts",
+                        ["ends_at"] = s.EndsAt.ToString("O", System.Globalization.CultureInfo.InvariantCulture),
+                    })).ConfigureAwait(false), "Silence",
                 s => Results.Created($"/api/v1/alerts/silences/{s.Id}", s)))
             .RequireAuthorization(AuthPolicies.Admin);
-        g.MapDelete("/silences/{id:guid}", async (Guid id, AlertingService svc, CancellationToken ct) =>
-            await svc.EndSilenceAsync(id, ct).ConfigureAwait(false) ? Results.NoContent() : NotFound("Silence"))
-            .RequireAuthorization(AuthPolicies.Admin);
+        g.MapDelete("/silences/{id:guid}", async (Guid id, AlertingService svc, IAuditLog audit, CancellationToken ct) =>
+        {
+            if (!await svc.EndSilenceAsync(id, ct).ConfigureAwait(false))
+            {
+                return NotFound("Silence");
+            }
+            await audit.RecordAsync(new AuditEntry(AuditActions.SilenceEnded, "silence", id.ToString())).ConfigureAwait(false);
+            return Results.NoContent();
+        }).RequireAuthorization(AuthPolicies.Admin);
         return app;
     }
+
+    private static async Task<ServiceResult<T>> Audited<T>(ServiceResult<T> r, IAuditLog audit, Func<T, AuditEntry> entry)
+    {
+        if (r is ServiceResult<T>.Ok ok)
+        {
+            await audit.RecordAsync(entry(ok.Value)).ConfigureAwait(false);
+        }
+        return r;
+    }
+
+    private static AuditEntry RuleEntry(string action, RuleView r) => new(action, "alert_rule", r.Id.ToString(), r.Name, new Dictionary<string, string>
+    {
+        ["enabled"] = r.Enabled ? "true" : "false",
+        ["condition"] = string.Create(System.Globalization.CultureInfo.InvariantCulture,
+            $"{r.Aggregation}({r.Metric ?? r.Signal}) {r.Operator} {r.Threshold} for {r.ForSeconds}s"),
+        ["severity"] = r.Severity,
+    });
+
+    // Never the channel's secret settings (webhook URL, addresses): only what the list view shows.
+    private static AuditEntry ChannelEntry(string action, ChannelView c) => new(action, "channel", c.Id.ToString(), c.Name, new Dictionary<string, string>
+    {
+        ["type"] = c.Type,
+        ["enabled"] = c.Enabled ? "true" : "false",
+    });
 
     private static IResult ToResult<T>(ServiceResult<T> r, string what, Func<T, IResult> ok) => r switch
     {

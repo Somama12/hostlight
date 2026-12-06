@@ -32,7 +32,6 @@ not an independent audit or a penetration test.
 |---|---|---|
 | No per-tenant cardinality budget | A stolen agent key can create very many series and slow queries or fill the disk | Revoke the key; series per request are bounded by request limits |
 | No per-user query rate limit | A signed-in user can load ClickHouse heavily | Viewers are trusted users; queries have caps and timeouts |
-| No audit log of sign-ins and user changes | Harder to investigate account misuse | Server logs record sign-ins, failures and user changes |
 | Release artifacts are checksummed, not signed; no SBOM | A compromised release page could serve a matching checksum | Planned (M7) |
 | Setup code is the only guard before the first admin exists | Someone who can read the server log, or reach the port first, could create the admin | Ports bind to `127.0.0.1`; the install guide says to finish setup before exposing the server |
 | `style-src 'unsafe-inline'` in the CSP | Allows injected inline styles (no script execution) | React escapes all text |

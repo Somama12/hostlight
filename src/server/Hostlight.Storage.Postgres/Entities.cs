@@ -33,6 +33,23 @@ public sealed class IngestKey
     public DateTimeOffset? RevokedAt { get; set; }
 }
 
+/// <summary>An audit log entry (append-only; pruned after Audit:RetentionDays).</summary>
+public sealed class AuditEvent
+{
+    public long Id { get; set; }
+    public required string TenantId { get; set; }
+    public DateTimeOffset At { get; set; }
+    public required string Actor { get; set; }
+    public Guid? ActorUserId { get; set; }
+    public string? IpAddress { get; set; }
+    public required string Action { get; set; }
+    public string? TargetType { get; set; }
+    public string? TargetId { get; set; }
+    public string? TargetName { get; set; }
+    /// <summary>JSON object of strings, or null.</summary>
+    public string? Details { get; set; }
+}
+
 /// <summary>An enrolled agent (one per host and tenant, keyed by machine id).</summary>
 public sealed class Agent
 {
