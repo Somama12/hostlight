@@ -3,14 +3,16 @@
 #   1. start the full stack with Docker Compose (server image includes the web UI)
 #   2. browser tests: first-run setup with the code from the server log, sign-in
 #      and sign-out, then the "no hosts" state
-#   3. enroll and run the real agent on this host
+#   3. enroll and run the real agent on this host, tailing a log file that is
+#      written, rotated and read across an agent restart, plus journald when readable
 #   4. verify metrics and inventory in ClickHouse and PostgreSQL
 #   5. browser tests against the live dashboard (all charts, all time ranges)
 #      and user management (admin adds a viewer; the viewer cannot manage users)
 #      and alerting (channels tested against Mailpit and a webhook sink, a rule on the
 #      real host fires, notifies, is silenced and resolves; viewers cannot change rules)
 #   6. stop ClickHouse, then PostgreSQL: API and UI degrade as designed and recover
-#   7. record resource usage
+#   7. every log line written arrived exactly once (through restart, rotation and
+#      the ClickHouse outage); record resource usage
 #   8. stop the agent: the "Host not reporting" alert fires and is delivered
 #
 # Usage: scripts/e2e.sh [seconds-to-run-agent-before-checks]   (default 60)
@@ -37,7 +39,10 @@ jar="${work}/cookies"
 api() { curl -fsS -b "${jar}" "$@"; }
 base="http://127.0.0.1:8080"
 
+writer_pid=""
+journald=0
 cleanup() {
+  [[ -n "${writer_pid}" ]] && kill "${writer_pid}" 2>/dev/null || true
   [[ -n "${agent_pid}" ]] && kill "${agent_pid}" 2>/dev/null || true
   if [[ "${E2E_KEEP:-0}" != "1" ]]; then dc down --volumes >/dev/null 2>&1 || true; fi
   rm -rf "${work}"
@@ -47,7 +52,8 @@ trap cleanup EXIT
 ui() {
   [[ "${E2E_SKIP_UI:-0}" == "1" ]] && return 0
   (cd "${web}" && E2E_PHASE="$1" E2E_HOST_NAME="${host}" HOSTLIGHT_URL="${base}" \
-    E2E_SETUP_CODE="${setup_code}" E2E_ADMIN_USER="${admin_user}" E2E_ADMIN_PASSWORD="${admin_password}" npx playwright test)
+    E2E_SETUP_CODE="${setup_code}" E2E_ADMIN_USER="${admin_user}" E2E_ADMIN_PASSWORD="${admin_password}" \
+    E2E_JOURNALD="${journald}" npx playwright test)
 }
 
 wait_ready() {
@@ -98,12 +104,56 @@ echo "==> Creating an enrollment token"
 token="$(dc exec -T server /app/hostlight-server enrollment-token create --ttl 30m --max-uses 1 --description e2e 2>/dev/null | tail -n1)"
 [[ "${token}" == hlet_* ]] || { echo "token creation failed"; exit 1; }
 
+# Log collection: a file the test writes (and rotates) plus journald when this user can read it.
+logdir="${work}/logs"
+mkdir -p "${logdir}"
+: >"${logdir}/app.log"
+journald=0
+# Only when a probe written through systemd-cat can be read back (journal readable by this user).
+if command -v systemd-cat >/dev/null && command -v journalctl >/dev/null; then
+  probe="hostlight-e2e-probe-${RANDOM}${RANDOM}"
+  echo "${probe}" | systemd-cat -t hostlight-e2e-probe 2>/dev/null || true
+  for _ in 1 2 3 4 5; do
+    if journalctl -t hostlight-e2e-probe --no-pager --quiet 2>/dev/null | grep -q "${probe}"; then journald=1; break; fi
+    sleep 1
+  done
+fi
+echo "journald readable: ${journald}"
+
+start_agent() {
+  HOSTLIGHT_SERVER_URL="${base}" HOSTLIGHT_INSECURE=true HOSTLIGHT_INTERVAL=5s \
+  HOSTLIGHT_ENROLLMENT_TOKEN="${token}" HOSTLIGHT_STATE_DIR="${work}/state" \
+  HOSTLIGHT_LOG_FILES="${logdir}/*.log" HOSTLIGHT_JOURNALD="$([[ ${journald} == 1 ]] && echo true || echo false)" \
+    "${work}/hostlight-agent" run >>"${work}/agent.log" 2>&1 &
+  agent_pid=$!
+}
+
+# Writes numbered lines at mixed levels, about 5 per second, and renames the file
+# after line 150 (rotation by rename and create). The count is in lines.count.
+log_writer() {
+  local i=0 levels=(INFO INFO WARN ERROR DEBUG INFO)
+  while [[ ! -f "${logdir}/stop" ]]; do
+    i=$((i + 1))
+    printf '%s %s e2e-log %06d checkout step %d for order %d\n' "$(date -u +%Y-%m-%dT%H:%M:%S.%3NZ)" "${levels[$((i % 6))]}" "${i}" "$((i % 7))" "$((1000 + i))" >>"${logdir}/app.log"
+    echo "${i}" >"${logdir}/lines.count"
+    if [[ ${i} -eq 150 ]]; then mv "${logdir}/app.log" "${logdir}/app.log.1"; : >"${logdir}/app.log"; fi
+    sleep 0.2
+  done
+}
+
 echo "==> Running the agent (checks start after ${run_for}s)"
-HOSTLIGHT_SERVER_URL="${base}" HOSTLIGHT_INSECURE=true HOSTLIGHT_INTERVAL=5s \
-HOSTLIGHT_ENROLLMENT_TOKEN="${token}" HOSTLIGHT_STATE_DIR="${work}/state" \
-  "${work}/hostlight-agent" run >"${work}/agent.log" 2>&1 &
-agent_pid=$!
-sleep "${run_for}"
+start_agent
+for _ in $(seq 1 30); do grep -q "following log file" "${work}/agent.log" && break; sleep 1; done
+grep -q "following log file" "${work}/agent.log" || { echo "agent does not follow the log file"; cat "${work}/agent.log"; exit 1; }
+log_writer &
+writer_pid=$!
+sleep "$((run_for / 2))"
+echo "==> Restarting the agent while lines keep coming (checkpoints and spool)"
+kill -TERM "${agent_pid}"; wait "${agent_pid}" || { echo "agent exited with an error"; cat "${work}/agent.log"; exit 1; }
+sleep 2
+start_agent
+if [[ ${journald} == 1 ]]; then echo "e2e journald marker ${RANDOM}${RANDOM}" | systemd-cat -t hostlight-e2e -p err; fi
+sleep "$((run_for - run_for / 2))"
 kill -0 "${agent_pid}" || { echo "agent died"; cat "${work}/agent.log"; exit 1; }
 
 ch() { dc exec -T clickhouse clickhouse-client --user hostlight --password "${CLICKHOUSE_PASSWORD}" --database hostlight --query "$1"; }
@@ -139,6 +189,13 @@ for r in 15m 1h 6h 24h 7d; do
     | python3 -c "import json,sys; d=json.load(sys.stdin); n=sum(v is not None for s in d['series'] for v in s['values']); print('${r}: step', d['step_seconds'], 's, points with data', n); assert n>0"
 done
 
+echo "==> Logs API"
+api "${base}/api/v1/logs?q=e2e-log&range=15m&limit=5" | python3 -c "import json,sys; d=json.load(sys.stdin); r=d['records']; print(len(r), 'records, newest:', r[0]['body'] if r else None); assert r and r[0]['host_name']=='${host}' and r[0]['source'].endswith('.log')"
+api "${base}/api/v1/logs/histogram?q=e2e-log&range=15m" | python3 -c "import json,sys; d=json.load(sys.stdin); print('histogram total', d['total'], 'levels', sorted(d['counts'])); assert d['total']>0 and 'error' in d['counts']"
+if [[ ${journald} == 1 ]]; then
+  api "${base}/api/v1/logs?q=e2e%20journald%20marker&range=15m" | python3 -c "import json,sys; r=json.load(sys.stdin)['records']; print('journald record:', r[0]['service'], r[0]['level'], r[0]['attributes'].get('hostlight.log.source')); assert r[0]['service']=='hostlight-e2e' and r[0]['level']=='error'"
+fi
+
 echo "==> UI against the live agent"
 ui live
 
@@ -146,6 +203,9 @@ echo "==> Failure: ClickHouse stopped"
 dc stop clickhouse >/dev/null
 code="$(curl -s -b "${jar}" -o /dev/null -w '%{http_code}' "${base}/api/v1/hosts/${agent_id}/timeseries?metric=system.cpu.utilization&range=1h")"
 echo "timeseries while ClickHouse is down: HTTP ${code}"
+[[ "${code}" == "503" ]] || { echo "expected 503"; exit 1; }
+code="$(curl -s -b "${jar}" -o /dev/null -w '%{http_code}' "${base}/api/v1/logs?range=15m")"
+echo "log search while ClickHouse is down: HTTP ${code}"
 [[ "${code}" == "503" ]] || { echo "expected 503"; exit 1; }
 api "${base}/api/v1/hosts" | python3 -c "import json,sys; d=json.load(sys.stdin); print('hosts while ClickHouse is down: metrics_available', d['metrics_available'], len(d['hosts']), 'hosts'); assert not d['metrics_available'] and d['hosts']"
 ui clickhouse-down
@@ -164,6 +224,21 @@ echo "host list while PostgreSQL is down: HTTP ${code} after ${secs}s"
 dc start postgres >/dev/null
 wait_ready
 api "${base}/api/v1/hosts" >/dev/null && echo "recovered: host list answers 200 again (same session)"
+
+echo "==> Logs: every line written arrived exactly once"
+touch "${logdir}/stop"; wait "${writer_pid}"; writer_pid=""
+written="$(cat "${logdir}/lines.count")"
+stored=0; distinct=0
+for _ in $(seq 1 60); do
+  read -r stored distinct < <(ch "SELECT count(), uniqExact(body) FROM logs WHERE body LIKE '%e2e-log %' FORMAT TSV")
+  [[ "${distinct}" -ge "${written}" ]] && break
+  sleep 2
+done
+echo "log lines written ${written}, stored ${stored}, distinct ${distinct} (across an agent restart, a rotation and a ClickHouse outage)"
+log_ok=1
+[[ "${stored}" -eq "${written}" && "${distinct}" -eq "${written}" ]] || log_ok=0
+ch "SELECT severity_text, count() FROM logs WHERE body LIKE '%e2e-log %' GROUP BY 1 ORDER BY 1 FORMAT PrettyCompactMonoBlock"
+grep -E "spool|journal|log file" "${work}/agent.log" | tail -n 8 || true
 
 echo "==> Resource usage"
 docker stats --no-stream --format 'table {{.Name}}\t{{.CPUPerc}}\t{{.MemUsage}}'
@@ -202,8 +277,8 @@ echo "==> Agent inventory (PostgreSQL)"
 dc exec -T server /app/hostlight-server agents list
 heartbeat="$(dc exec -T postgres psql -U hostlight -d hostlight -Atc "SELECT count(*) FROM agents WHERE host_name = '${host}' AND last_heartbeat_at IS NOT NULL AND revoked_at IS NULL")"
 
-if [[ "${missing}" -ne 0 || "${dupes}" -ne 0 || "${heartbeat}" -ne 1 || "${unstable}" -ne 0 ]]; then
-  echo "E2E FAILED (missing=${missing} dupes=${dupes} heartbeat_rows=${heartbeat} unstable_labels=${unstable})"
+if [[ "${missing}" -ne 0 || "${dupes}" -ne 0 || "${heartbeat}" -ne 1 || "${unstable}" -ne 0 || "${log_ok}" -ne 1 ]]; then
+  echo "E2E FAILED (missing=${missing} dupes=${dupes} heartbeat_rows=${heartbeat} unstable_labels=${unstable} logs_exact=${log_ok})"
   exit 1
 fi
 echo "E2E PASSED"
