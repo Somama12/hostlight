@@ -1,9 +1,19 @@
 import type {
+  ActiveAlertsResponse,
+  AlertHistoryResponse,
+  AlertRule,
+  AlertRuleInput,
+  Channel,
+  ChannelInput,
+  ChannelListResponse,
+  Delivery,
   HostDetailResponse,
   HostListResponse,
   ProblemDetails,
   Role,
   SessionResponse,
+  Silence,
+  SignalInfo,
   TimeseriesResponse,
   User,
   UserListResponse,
@@ -117,6 +127,62 @@ export const api = {
     if (query.groupBy?.length) q.set('group_by', query.groupBy.join(','));
     if (query.agg) q.set('agg', query.agg);
     return getJson<TimeseriesResponse>(`/api/v1/hosts/${encodeURIComponent(id)}/timeseries?${q}`, signal);
+  },
+  signals(signal?: AbortSignal) {
+    return getJson<{ signals: SignalInfo[] }>('/api/v1/alerts/signals', signal);
+  },
+  activeAlerts(hostId?: string, signal?: AbortSignal) {
+    const q = hostId ? `?host_id=${encodeURIComponent(hostId)}` : '';
+    return getJson<ActiveAlertsResponse>(`/api/v1/alerts/active${q}`, signal);
+  },
+  alertHistory(params: { cursor?: string | null; ruleId?: string; hostId?: string; limit?: number }, signal?: AbortSignal) {
+    const q = new URLSearchParams({ limit: String(params.limit ?? 50) });
+    if (params.cursor) q.set('cursor', params.cursor);
+    if (params.ruleId) q.set('rule_id', params.ruleId);
+    if (params.hostId) q.set('host_id', params.hostId);
+    return getJson<AlertHistoryResponse>(`/api/v1/alerts/history?${q}`, signal);
+  },
+  alertRules(signal?: AbortSignal) {
+    return getJson<{ rules: AlertRule[] }>('/api/v1/alerts/rules', signal);
+  },
+  alertRule(id: string, signal?: AbortSignal) {
+    return getJson<AlertRule>(`/api/v1/alerts/rules/${encodeURIComponent(id)}`, signal);
+  },
+  createAlertRule(body: AlertRuleInput) {
+    return request<AlertRule>('/api/v1/alerts/rules', { method: 'POST', body });
+  },
+  updateAlertRule(id: string, body: AlertRuleInput) {
+    return request<AlertRule>(`/api/v1/alerts/rules/${encodeURIComponent(id)}`, { method: 'PUT', body });
+  },
+  deleteAlertRule(id: string) {
+    return request<void>(`/api/v1/alerts/rules/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  },
+  channels(signal?: AbortSignal) {
+    return getJson<ChannelListResponse>('/api/v1/alerts/channels', signal);
+  },
+  createChannel(body: ChannelInput) {
+    return request<Channel>('/api/v1/alerts/channels', { method: 'POST', body });
+  },
+  updateChannel(id: string, body: ChannelInput) {
+    return request<Channel>(`/api/v1/alerts/channels/${encodeURIComponent(id)}`, { method: 'PUT', body });
+  },
+  deleteChannel(id: string) {
+    return request<void>(`/api/v1/alerts/channels/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  },
+  testChannel(id: string) {
+    return request<{ ok: boolean; error: string | null }>(`/api/v1/alerts/channels/${encodeURIComponent(id)}/test`, { method: 'POST' });
+  },
+  deliveries(status?: string, signal?: AbortSignal) {
+    return getJson<{ deliveries: Delivery[] }>(`/api/v1/alerts/deliveries${status ? `?status=${status}` : ''}`, signal);
+  },
+  silences(signal?: AbortSignal) {
+    return getJson<{ silences: Silence[] }>('/api/v1/alerts/silences', signal);
+  },
+  createSilence(body: { rule_id?: string | null; host_id?: string | null; duration_minutes: number; comment: string }) {
+    return request<Silence>('/api/v1/alerts/silences', { method: 'POST', body });
+  },
+  endSilence(id: string) {
+    return request<void>(`/api/v1/alerts/silences/${encodeURIComponent(id)}`, { method: 'DELETE' });
   },
 };
 

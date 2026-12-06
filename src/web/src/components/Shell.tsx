@@ -1,12 +1,13 @@
 import { useIsFetching, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, Outlet, useMatchRoute, useNavigate, useRouter, useSearch, type ErrorComponentProps } from '@tanstack/react-router';
-import { Activity, ChevronRight, Clock, LogOut, RefreshCw, Server, UserRound, Users } from 'lucide-react';
+import { Activity, Bell, BellOff, ChevronRight, Clock, ListChecks, LogOut, RefreshCw, Send, Server, UserRound, Users } from 'lucide-react';
 import { useState } from 'react';
 import { DEFAULT_RANGE, DEFAULT_REFRESH, REFRESH_INTERVALS, TIME_RANGES, isRefreshInterval, type TimeRange } from '../lib/time';
 import { forgetSession, isAdmin, sessionQuery } from '../lib/session';
 import type { DashboardSearch } from '../router';
 import { api } from '../api/client';
 import { useHost } from '../api/hooks';
+import { useActiveAlerts } from '../api/alertHooks';
 import { ErrorCallout } from './States';
 
 export function Shell() {
@@ -24,6 +25,26 @@ export function Shell() {
             <Server size={20} aria-hidden />
             <span>Hosts</span>
           </Link>
+          <div className="nav-group-title nav-group-gap">Alerting</div>
+          <Link to="/alerts" className="nav-item" activeOptions={{ exact: true, includeSearch: false }} activeProps={{ className: 'nav-item active' }} title="Alerts">
+            <Bell size={20} aria-hidden />
+            <span>Alerts</span>
+            <FiringCount />
+          </Link>
+          <Link to="/alerts/rules" className="nav-item" activeProps={{ className: 'nav-item active' }} title="Rules">
+            <ListChecks size={20} aria-hidden />
+            <span>Rules</span>
+          </Link>
+          <Link to="/alerts/silences" className="nav-item" activeProps={{ className: 'nav-item active' }} title="Silences">
+            <BellOff size={20} aria-hidden />
+            <span>Silences</span>
+          </Link>
+          {isAdmin(user) && (
+            <Link to="/alerts/channels" className="nav-item" activeProps={{ className: 'nav-item active' }} title="Channels">
+              <Send size={20} aria-hidden />
+              <span>Channels</span>
+            </Link>
+          )}
           {isAdmin(user) && (
             <>
               <div className="nav-group-title nav-group-gap">Administration</div>
@@ -47,7 +68,19 @@ export function Shell() {
 function TopBar() {
   const matchRoute = useMatchRoute();
   const hostMatch = matchRoute({ to: '/hosts/$hostId' });
-  const page = matchRoute({ to: '/users' }) ? 'Users' : matchRoute({ to: '/account' }) ? 'Account' : null;
+  const page = matchRoute({ to: '/users' })
+    ? 'Users'
+    : matchRoute({ to: '/account' })
+      ? 'Account'
+      : matchRoute({ to: '/alerts/rules', fuzzy: true })
+        ? 'Alert rules'
+        : matchRoute({ to: '/alerts/silences' })
+          ? 'Silences'
+          : matchRoute({ to: '/alerts/channels' })
+            ? 'Notification channels'
+            : matchRoute({ to: '/alerts' })
+              ? 'Alerts'
+              : null;
   const search = useSearch({ strict: false }) as DashboardSearch;
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -171,6 +204,18 @@ export function AuthCheckFailed({ error }: ErrorComponentProps) {
         />
       </div>
     </div>
+  );
+}
+
+/** Number of firing alerts next to "Alerts" in the sidebar. */
+function FiringCount() {
+  const q = useActiveAlerts();
+  const n = q.data?.firing ?? 0;
+  if (!n) return null;
+  return (
+    <span className="nav-count" aria-label={`${n} firing`} data-testid="firing-count">
+      {n}
+    </span>
   );
 }
 

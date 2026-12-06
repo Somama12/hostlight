@@ -3,7 +3,10 @@ import { Server } from 'lucide-react';
 import { ApiError, type TimeseriesQuery } from '../api/client';
 import { useHost, useHosts } from '../api/hooks';
 import type { Host } from '../api/types';
+import { useActiveAlerts } from '../api/alertHooks';
+import { AlertStateBadge, SeverityBadge } from '../components/AlertBadges';
 import { ChartPanel } from '../components/ChartPanel';
+import { extraLabels, formatAlertValue } from '../lib/alerts';
 import { StatTile } from '../components/StatTile';
 import { ErrorCallout, WarningCallout } from '../components/States';
 import { StatusBadge } from '../components/StatusBadge';
@@ -165,6 +168,7 @@ export function HostDetailPage() {
       {q.data?.warnings.map((w) => (
         <WarningCallout key={w}>{w}</WarningCallout>
       ))}
+      <HostAlerts hostId={hostId} />
 
       <div className="stats" data-testid="host-stats">
         <StatTile
@@ -357,5 +361,34 @@ function HostPicker({ current }: { current: string }) {
         ))}
       </select>
     </label>
+  );
+}
+
+/** Alerts firing (or pending) on this host, above the charts. */
+function HostAlerts({ hostId }: { hostId: string }) {
+  const alerts = (useActiveAlerts(hostId).data?.alerts ?? []).filter((a) => a.state !== 'no_data');
+  if (alerts.length === 0) return null;
+  return (
+    <div className="callout callout-alert" role="status" data-testid="host-alerts">
+      <div className="callout-body">
+        <div className="callout-title">
+          {alerts.length === 1 ? '1 alert' : `${alerts.length} alerts`} on this host · <Link to="/alerts">All alerts</Link>
+        </div>
+        <ul className="alert-list">
+          {alerts.map((a) => (
+            <li key={a.id}>
+              <AlertStateBadge state={a.state} /> <SeverityBadge severity={a.severity} />{' '}
+              <Link to="/alerts/rules/$ruleId" params={{ ruleId: a.rule_id }}>
+                {a.rule_name}
+              </Link>
+              {extraLabels(a.labels) && <span className="muted"> · {extraLabels(a.labels)}</span>}{' '}
+              <span className="num">
+                {formatAlertValue(a.unit, a.value)} <span className="muted">({a.operator} {formatAlertValue(a.unit, a.threshold)})</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
   );
 }

@@ -3,6 +3,10 @@ import { createRootRouteWithContext, createRoute, createRouter, Outlet, redirect
 import { setUnauthorizedHandler } from './api/client';
 import { AuthCheckFailed, Shell, NotFound } from './components/Shell';
 import { AccountPage } from './pages/AccountPage';
+import { AlertRuleEditPage, AlertRulesPage } from './pages/AlertRulesPage';
+import { AlertsPage } from './pages/AlertsPage';
+import { ChannelsPage } from './pages/ChannelsPage';
+import { SilencesPage } from './pages/SilencesPage';
 import { LoginPage, SetupPage } from './pages/AuthPages';
 import { HostDetailPage } from './pages/HostDetailPage';
 import { HostsPage } from './pages/HostsPage';
@@ -104,10 +108,58 @@ export const accountRoute = createRoute({
   component: AccountPage,
 });
 
+export const alertsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/alerts',
+  validateSearch: (search: Record<string, unknown>): { tab?: 'active' | 'history' } => ({
+    tab: search.tab === 'history' ? 'history' : undefined,
+  }),
+  component: AlertsPage,
+});
+
+const rulesRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/alerts/rules',
+  component: AlertRulesPage,
+});
+
+/** "new" or a rule id. */
+export const ruleRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/alerts/rules/$ruleId',
+  component: AlertRuleEditPage,
+});
+
+const silencesRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/alerts/silences',
+  component: SilencesPage,
+});
+
+const channelsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/alerts/channels',
+  beforeLoad: ({ context }) => {
+    if (!isAdmin(context.user)) throw redirect({ to: '/alerts' });
+  },
+  component: ChannelsPage,
+});
+
 const routeTree = rootRoute.addChildren([
   loginRoute,
   setupRoute,
-  appRoute.addChildren([indexRoute, hostsRoute, hostRoute, usersRoute, accountRoute]),
+  appRoute.addChildren([
+    indexRoute,
+    hostsRoute,
+    hostRoute,
+    alertsRoute,
+    rulesRoute,
+    ruleRoute,
+    silencesRoute,
+    channelsRoute,
+    usersRoute,
+    accountRoute,
+  ]),
 ]);
 
 export function makeRouter(queryClient: QueryClient, history?: RouterHistory) {
