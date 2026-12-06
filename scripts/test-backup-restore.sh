@@ -31,7 +31,7 @@ api() { curl -fsS -b "${work}/jar" -c "${work}/jar" -H 'X-Hostlight-Client: test
 
 echo "==> Fresh stack"
 dc down --volumes >/dev/null 2>&1 || true
-dc up -d --build --wait >/dev/null 2>&1
+dc up -d --build --wait >"${TMPDIR:-/tmp}/hostlight-up.$$.log" 2>&1 || { tail -n 50 "${TMPDIR:-/tmp}/hostlight-up.$$.log"; echo "docker compose up failed"; exit 1; }
 wait_ready
 code="$(dc logs server 2>&1 | grep -oE 'setup code [0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4}' | tail -n1 | awk '{print $3}')"
 password="backup-test-$(head -c 9 /dev/urandom | base64 | tr -dc A-Za-z0-9)"
@@ -58,7 +58,7 @@ echo "==> Backup"
 
 echo "==> Destroy every volume, start an empty stack"
 dc down --volumes >/dev/null 2>&1
-dc up -d --wait >/dev/null 2>&1
+dc up -d --wait >"${TMPDIR:-/tmp}/hostlight-up.$$.log" 2>&1 || { tail -n 50 "${TMPDIR:-/tmp}/hostlight-up.$$.log"; echo "docker compose up failed"; exit 1; }
 wait_ready
 [[ "$(ch "SELECT count() FROM metric_samples")" == 0 ]] || fail "new stack is not empty"
 

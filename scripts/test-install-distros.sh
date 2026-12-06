@@ -42,7 +42,7 @@ echo "PASS $(. /etc/os-release; echo "${PRETTY_NAME}"): $(hostlight-agent versio
 INNER
 
 [[ -f "${compose_dir}/.env" ]] || "${root}/scripts/dev-env.sh"
-dc up -d --build --wait >/dev/null 2>&1
+dc up -d --build --wait >"${TMPDIR:-/tmp}/hostlight-up.$$.log" 2>&1 || { tail -n 50 "${TMPDIR:-/tmp}/hostlight-up.$$.log"; echo "docker compose up failed"; exit 1; }
 count=$(wc -w <<<"${distros}")
 token="$(dc exec -T server /app/hostlight-server enrollment-token create --ttl 1h --max-uses "${count}" 2>/dev/null | tail -n1)"
 [[ "${token}" == hlet_* ]] || { echo "could not create an enrollment token"; exit 1; }

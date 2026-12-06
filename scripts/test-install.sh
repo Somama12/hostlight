@@ -26,7 +26,7 @@ api() { curl -fsS -b "${jar}" -c "${jar}" -H 'X-Hostlight-Client: test' -H 'Cont
 
 echo "==> Server (docs/deployment/install.md, steps 1 to 3)"
 [[ -f "${compose_dir}/.env" ]] || "${root}/scripts/dev-env.sh"
-dc up -d --build --wait >/dev/null 2>&1
+dc up -d --build --wait >"${TMPDIR:-/tmp}/hostlight-up.$$.log" 2>&1 || { tail -n 50 "${TMPDIR:-/tmp}/hostlight-up.$$.log"; echo "docker compose up failed"; exit 1; }
 code="$(dc logs server 2>&1 | grep -oE 'setup code [0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4}' | tail -n1 | awk '{print $3}')"
 [[ -n "${code}" ]] || fail "no setup code in the server log"
 password="install-test-$(head -c 9 /dev/urandom | base64 | tr -dc A-Za-z0-9)"
