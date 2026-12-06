@@ -15,7 +15,10 @@ public static class ServiceCollectionExtensions
             sp.GetRequiredService<IOptions<ClickHouseOptions>>()));
         services.AddSingleton<IMetricWriter>(sp => new ClickHouseMetricWriter(
             sp.GetRequiredService<ClickHouseClient>(), sp.GetService<TimeProvider>() ?? TimeProvider.System));
+        services.AddSingleton<ILogWriter, ClickHouseLogWriter>();
+        services.Configure<LogStorageOptions>(configuration.GetSection(LogStorageOptions.Section));
         services.AddTransient<ClickHouseMigrator>();
+        services.AddTransient<LogRetention>();
         return services;
     }
 }

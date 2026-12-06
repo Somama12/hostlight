@@ -18,4 +18,9 @@ public sealed class IngestionOptions
     public TimeSpan MaxFutureSkew { get; set; } = TimeSpan.FromHours(1);
     /// <summary>Points older than this are rejected; matches raw-sample retention.</summary>
     public TimeSpan MaxAge { get; set; } = TimeSpan.FromDays(15);
+    public int MaxLogRecordsPerRequest { get; set; } = 100_000;
+    /// <summary>Longer log bodies are cut and marked with the attribute hostlight.truncated=true.</summary>
+    public int MaxLogBodyLength { get; set; } = 64 * 1024;
+    /// <summary>Log records older than this are rejected; a week covers agent backlogs after an outage.</summary>
+    public TimeSpan MaxLogAge { get; set; } = TimeSpan.FromDays(7);
 }

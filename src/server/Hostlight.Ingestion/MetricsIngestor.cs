@@ -62,12 +62,16 @@ public sealed class IngestionMetrics : IDisposable
         Rejected = _meter.CreateCounter<long>("hostlight.ingest.points.rejected", "{point}");
         WriteFailures = _meter.CreateCounter<long>("hostlight.ingest.write.failures", "{request}");
         WriteDuration = _meter.CreateHistogram<double>("hostlight.ingest.write.duration", "s");
+        LogsAccepted = _meter.CreateCounter<long>("hostlight.ingest.logs.accepted", "{record}");
+        LogsRejected = _meter.CreateCounter<long>("hostlight.ingest.logs.rejected", "{record}");
     }
 
     public Counter<long> Accepted { get; }
     public Counter<long> Rejected { get; }
     public Counter<long> WriteFailures { get; }
     public Histogram<double> WriteDuration { get; }
+    public Counter<long> LogsAccepted { get; }
+    public Counter<long> LogsRejected { get; }
 
     public void Dispose() => _meter.Dispose();
 }

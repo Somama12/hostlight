@@ -125,6 +125,30 @@ public sealed class ClickHouseClient
     }
 
     /// <summary>
+    /// Escapes a free-form string for a String query parameter. ClickHouse parses
+    /// parameter values in the TabSeparated escaped format, so backslashes and
+    /// control characters must be escaped or they change the value.
+    /// </summary>
+    public static string EscapeParam(string value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        var sb = new StringBuilder(value.Length + 8);
+        foreach (var c in value)
+        {
+            switch (c)
+            {
+                case '\\': sb.Append("\\\\"); break;
+                case '\t': sb.Append("\\t"); break;
+                case '\n': sb.Append("\\n"); break;
+                case '\r': sb.Append("\\r"); break;
+                case '\0': sb.Append("\\0"); break;
+                default: sb.Append(c); break;
+            }
+        }
+        return sb.ToString();
+    }
+
+    /// <summary>
     /// Inserts RowBinary data. With asyncInsert the call returns only after the
     /// server has flushed the data to disk (wait_for_async_insert=1).
     /// </summary>
