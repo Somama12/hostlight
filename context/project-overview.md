@@ -3,7 +3,7 @@
 > WHAT we are building and WHY. For HOW, see `system-design.md`. For status,
 > see `progress-track.md`.
 
-Last updated: 2026-12-05 · Stage: M2 (dashboard and query API, in review)
+Last updated: 2026-12-06 · Stage: M2.1 (user accounts and sign-in, merged)
 
 ## Product name
 
@@ -203,14 +203,13 @@ true to the code.
 
 ## Current development stage
 
-**M2, dashboard and query API: built and verified, pull request in review.**
+**M2.1, user accounts and sign-in: merged (PR #11).**
 On top of M1 (Go agent, enrollment, OTLP ingestion into ClickHouse, inventory in
-PostgreSQL), the server now has a Query module with host and time-series
-endpoints, and serves a React dashboard: a hosts overview with status and last
-seen, and a host page with CPU, load, memory, swap, disk, file system and
-network charts for 15 minutes to 7 days with automatic refresh. Verified on a
-clean Compose stack with the real agent, in a browser, including ClickHouse and
-PostgreSQL outages. There is no login yet, so the dashboard must stay on a
-private network; user accounts are the recommended next milestone. ADR-013 to
-ADR-015 are accepted. The GitHub repository `somama12/hostlight` is public.
+PostgreSQL) and M2 (Query module and React dashboard with host overview and
+per-host charts), the dashboard and its API now require sign-in. A fresh install
+asks for a one-time setup code from the server log to create the administrator;
+admins add more people as admins or read-only viewers. Sessions are stored in
+PostgreSQL and end on sign-out. Verified on a clean Compose stack with the real
+agent, in a browser, including ClickHouse and PostgreSQL outages. ADR-013 to
+ADR-016 (accounts and sessions) are accepted.
 See `progress-track.md` for details and open items.

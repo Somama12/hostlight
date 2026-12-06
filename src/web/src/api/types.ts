@@ -92,3 +92,32 @@ export interface ProblemDetails {
   detail?: string;
   trace_id?: string;
 }
+
+export type Role = 'admin' | 'viewer';
+
+/** The signed-in user (GET /api/v1/auth/session). */
+export interface CurrentUser {
+  id: string;
+  user_name: string;
+  display_name: string;
+  role: Role;
+}
+
+export interface SessionResponse {
+  setup_required: boolean;
+  user: CurrentUser | null;
+}
+
+/** A user as listed for administrators (GET /api/v1/users). */
+export interface User {
+  id: string;
+  user_name: string;
+  display_name: string;
+  role: Role;
+  created_at: string;
+  last_login_at: string | null;
+}
+
+export interface UserListResponse {
+  users: User[];
+}

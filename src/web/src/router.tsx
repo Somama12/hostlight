@@ -1,12 +1,22 @@
-import { createRootRoute, createRoute, createRouter, redirect } from '@tanstack/react-router';
-import { Shell, NotFound } from './components/Shell';
+import type { QueryClient } from '@tanstack/react-query';
+import { createRootRouteWithContext, createRoute, createRouter, Outlet, redirect, type RouterHistory } from '@tanstack/react-router';
+import { setUnauthorizedHandler } from './api/client';
+import { AuthCheckFailed, Shell, NotFound } from './components/Shell';
+import { AccountPage } from './pages/AccountPage';
+import { LoginPage, SetupPage } from './pages/AuthPages';
 import { HostDetailPage } from './pages/HostDetailPage';
 import { HostsPage } from './pages/HostsPage';
+import { UsersPage } from './pages/UsersPage';
+import { forgetSession, isAdmin, safeRedirect, sessionQuery } from './lib/session';
 import { isRefreshInterval, isTimeRange, type RefreshInterval, type TimeRange } from './lib/time';
 
 export interface DashboardSearch {
   range?: TimeRange;
   refresh?: RefreshInterval;
+}
+
+export interface RouterContext {
+  queryClient: QueryClient;
 }
 
 /** Time range and refresh live in the URL so views can be shared (theme.md section 6). */
@@ -17,10 +27,48 @@ export function validateSearch(search: Record<string, unknown>): DashboardSearch
   };
 }
 
-const rootRoute = createRootRoute({ component: Shell, notFoundComponent: NotFound });
+const rootRoute = createRootRouteWithContext<RouterContext>()({ component: Outlet, notFoundComponent: NotFound });
+
+export const loginRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/login',
+  validateSearch: (search: Record<string, unknown>): { redirect?: string } => ({
+    redirect: typeof search.redirect === 'string' ? search.redirect : undefined,
+  }),
+  beforeLoad: async ({ context, search }) => {
+    const session = await context.queryClient.ensureQueryData(sessionQuery);
+    if (session.setup_required) throw redirect({ to: '/setup' });
+    if (session.user) throw redirect({ href: safeRedirect(search.redirect) });
+  },
+  component: LoginPage,
+});
+
+const setupRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/setup',
+  beforeLoad: async ({ context }) => {
+    const session = await context.queryClient.ensureQueryData(sessionQuery);
+    if (!session.setup_required) throw redirect({ to: session.user ? '/hosts' : '/login' });
+  },
+  component: SetupPage,
+});
+
+/** Everything behind sign-in. */
+const appRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  id: 'app',
+  beforeLoad: async ({ context, location }) => {
+    const session = await context.queryClient.ensureQueryData(sessionQuery);
+    if (session.setup_required) throw redirect({ to: '/setup' });
+    if (!session.user) throw redirect({ to: '/login', search: { redirect: location.href } });
+    return { user: session.user };
+  },
+  component: Shell,
+  errorComponent: AuthCheckFailed,
+});
 
 const indexRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => appRoute,
   path: '/',
   beforeLoad: () => {
     throw redirect({ to: '/hosts' });
@@ -28,23 +76,52 @@ const indexRoute = createRoute({
 });
 
 export const hostsRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => appRoute,
   path: '/hosts',
   validateSearch,
   component: HostsPage,
 });
 
 export const hostRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => appRoute,
   path: '/hosts/$hostId',
   validateSearch,
   component: HostDetailPage,
 });
 
-const routeTree = rootRoute.addChildren([indexRoute, hostsRoute, hostRoute]);
+export const usersRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/users',
+  beforeLoad: ({ context }) => {
+    if (!isAdmin(context.user)) throw redirect({ to: '/hosts' });
+  },
+  component: UsersPage,
+});
 
-export function makeRouter() {
-  return createRouter({ routeTree, defaultPreload: false, scrollRestoration: true });
+export const accountRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/account',
+  component: AccountPage,
+});
+
+const routeTree = rootRoute.addChildren([
+  loginRoute,
+  setupRoute,
+  appRoute.addChildren([indexRoute, hostsRoute, hostRoute, usersRoute, accountRoute]),
+]);
+
+export function makeRouter(queryClient: QueryClient, history?: RouterHistory) {
+  const router = createRouter({ routeTree, history, context: { queryClient }, defaultPreload: false, scrollRestoration: true });
+  // A 401 from any API call means the session ended (expired, signed out elsewhere,
+  // user deleted): forget cached data and go to sign-in, then come back here.
+  setUnauthorizedHandler(() => {
+    forgetSession(queryClient);
+    const here = router.state.location.href;
+    if (!router.state.location.pathname.startsWith('/login')) {
+      void router.navigate({ to: '/login', search: { redirect: here } });
+    }
+  });
+  return router;
 }
 
 declare module '@tanstack/react-router' {

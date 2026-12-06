@@ -15,7 +15,7 @@ const queryClient = new QueryClient({
     queries: { refetchOnWindowFocus: true, staleTime: 5_000 },
   },
 });
-const router = makeRouter();
+const router = makeRouter(queryClient);
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

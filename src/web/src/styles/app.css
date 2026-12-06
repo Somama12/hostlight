@@ -745,6 +745,170 @@ table.data tbody tr.clickable:hover {
   white-space: pre;
 }
 
+/* ---------- Accounts: sign-in, setup, users (ADR-016) ---------- */
+.button-primary {
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+  color: var(--color-accent-fg);
+}
+.button-primary:hover {
+  background: color-mix(in srgb, var(--color-accent) 88%, white);
+}
+.button-danger {
+  border-color: color-mix(in srgb, var(--color-error) 60%, var(--color-border));
+  color: var(--color-error);
+}
+.button-danger:hover {
+  background: color-mix(in srgb, var(--color-error) 12%, var(--color-bg-surface));
+}
+.auth-page {
+  min-height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-8) var(--space-4);
+}
+.auth-card {
+  width: 100%;
+  max-width: 420px;
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  padding: var(--space-8);
+}
+.auth-brand {
+  padding: 0;
+  margin-bottom: var(--space-6);
+}
+.auth-title {
+  margin: 0;
+  font-size: var(--text-xl);
+  line-height: 28px;
+  font-weight: 600;
+}
+.auth-subtitle {
+  margin: var(--space-1) 0 var(--space-5);
+  color: var(--color-text-secondary);
+}
+.auth-footnote {
+  margin: var(--space-5) 0 0;
+  font-size: var(--text-sm);
+  color: var(--color-text-tertiary);
+}
+.auth-footnote svg {
+  vertical-align: -1px;
+}
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+.form > .button {
+  justify-content: center;
+  margin-top: var(--space-1);
+}
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4) var(--space-5);
+}
+.form-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: var(--space-2);
+}
+.form-panel {
+  max-width: 880px;
+  margin-bottom: var(--space-5);
+}
+.form-panel .panel-body {
+  padding: var(--space-4);
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.field label {
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--color-text-secondary);
+}
+.input {
+  height: 32px;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-bg-canvas);
+  color: var(--color-text-primary);
+  font: var(--text-md) / 20px var(--font-sans);
+}
+.input.mono {
+  font-family: var(--font-mono);
+  letter-spacing: 0.04em;
+}
+.input:focus {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+.input[aria-invalid='true'] {
+  border-color: var(--color-error);
+}
+.field-hint {
+  font-size: var(--text-sm);
+  color: var(--color-text-tertiary);
+}
+.field-error {
+  font-size: var(--text-sm);
+  color: var(--color-error);
+}
+.callout-ok {
+  border-color: color-mix(in srgb, var(--color-ok) 40%, var(--color-border));
+  background: color-mix(in srgb, var(--color-ok) 8%, var(--color-bg-surface));
+}
+.callout-ok svg {
+  color: var(--color-ok);
+}
+.nav-group-gap {
+  margin-top: var(--space-4);
+}
+.user-menu {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-left: var(--space-2);
+  padding-left: var(--space-3);
+  border-left: 1px solid var(--color-border);
+}
+.user-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 32px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-md);
+  color: var(--color-text-primary);
+  font-size: var(--text-md);
+}
+.user-chip:hover {
+  background: var(--color-bg-hover);
+  text-decoration: none;
+}
+.user-name {
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.user-display {
+  color: var(--color-text-primary);
+  font-weight: 500;
+}
+.confirm-row {
+  display: inline-flex;
+  gap: var(--space-2);
+}
+
 /* ---------- Responsive (theme.md section 9) ---------- */
 @media (max-width: 1279px) {
   .shell {
@@ -769,6 +933,12 @@ table.data tbody tr.clickable:hover {
   }
 }
 @media (max-width: 767px) {
+  .form-grid {
+    grid-template-columns: 1fr;
+  }
+  .user-name {
+    display: none;
+  }
   .shell {
     grid-template-columns: 1fr;
     grid-template-rows: auto 1fr;

@@ -1,0 +1,212 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { SessionResponse, User } from '../api/types';
+import { safeRedirect, passwordProblem } from '../lib/session';
+import { jsonResponse, renderAt } from '../test/render';
+
+// uPlot needs canvas and matchMedia, which jsdom lacks; charts are covered by the Playwright tests.
+vi.mock('../components/TimeSeriesChart', () => ({ TimeSeriesChart: () => null }));
+
+afterEach(() => vi.restoreAllMocks());
+
+const admin = { id: 'u1', user_name: 'ada', display_name: 'Ada Admin', role: 'admin' as const };
+const viewer = { id: 'u2', user_name: 'vic', display_name: 'Vic Viewer', role: 'viewer' as const };
+const session = (s: Partial<SessionResponse>) => () => jsonResponse({ setup_required: false, user: null, ...s });
+const emptyHosts = () => jsonResponse({ hosts: [], next_cursor: null, metrics_available: true, warnings: [] });
+
+type Handler = (init: RequestInit | undefined) => Response;
+
+/** Routes match on "METHOD path-prefix"; every call is recorded. */
+function mockApi(routes: Record<string, Handler>) {
+  const calls: { method: string; url: string; init?: RequestInit }[] = [];
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const url = String(input);
+    const method = init?.method ?? 'GET';
+    calls.push({ method, url, init });
+    const key = Object.keys(routes)
+      .filter((k) => {
+        const [m, p] = k.split(' ');
+        return m === method && url.startsWith(p!);
+      })
+      .sort((a, b) => b.length - a.length)[0];
+    if (!key) return jsonResponse({ title: `not mocked: ${method} ${url}` }, 500);
+    return routes[key]!(init);
+  });
+  return calls;
+}
+
+describe('sign-in', () => {
+  it('sends a signed-out visitor to the sign-in page and back after signing in', async () => {
+    let signedIn = false;
+    const calls = mockApi({
+      'GET /api/v1/auth/session': () => session({ user: signedIn ? admin : null })(),
+      'POST /api/v1/auth/login': (init) => {
+        const body = JSON.parse(String(init?.body)) as { user_name: string; password: string };
+        if (body.password !== 'correct horse battery') return jsonResponse({ title: 'Sign-in failed', detail: 'The user name or password is not correct.' }, 401);
+        signedIn = true;
+        return jsonResponse({ setup_required: false, user: admin });
+      },
+      'GET /api/v1/hosts': emptyHosts,
+    });
+    const { router } = renderAt('/hosts?refresh=off');
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
+    expect(router.state.location.search).toEqual({ redirect: '/hosts?refresh=off' });
+
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText('User name'), 'ada');
+    await user.type(screen.getByLabelText('Password'), 'wrong password');
+    await user.click(screen.getByRole('button', { name: /sign in/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('The user name or password is not correct.');
+    expect(screen.getByLabelText('Password')).toHaveValue('');
+
+    await user.type(screen.getByLabelText('Password'), 'correct horse battery');
+    await user.click(screen.getByRole('button', { name: /sign in/i }));
+    expect(await screen.findByTestId('no-hosts')).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/hosts');
+    expect(router.state.location.search).toEqual({ refresh: 'off' });
+    expect(within(screen.getByTestId('user-menu')).getByText('Ada Admin')).toBeInTheDocument();
+
+    const login = calls.find((c) => c.method === 'POST')!;
+    expect((login.init?.headers as Record<string, string>)['X-Hostlight-Client']).toBe('web');
+  });
+
+  it('returns to sign-in when the API answers 401 (session ended elsewhere)', async () => {
+    mockApi({
+      'GET /api/v1/auth/session': session({ user: viewer }),
+      'GET /api/v1/hosts': () => jsonResponse({ title: 'Sign-in required' }, 401),
+    });
+    const { router } = renderAt('/hosts');
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/login');
+  });
+
+  it('signs out', async () => {
+    let out = false;
+    const calls = mockApi({
+      'GET /api/v1/auth/session': () => session({ user: out ? null : viewer })(),
+      'POST /api/v1/auth/logout': () => {
+        out = true;
+        return new Response(null, { status: 204 });
+      },
+      'GET /api/v1/hosts': emptyHosts,
+    });
+    const { router } = renderAt('/hosts');
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Sign out' }));
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/login');
+    expect(calls.some((c) => c.method === 'POST' && c.url === '/api/v1/auth/logout')).toBe(true);
+  });
+
+  it('shows a retry, not a sign-in form, when the session cannot be checked', async () => {
+    mockApi({ 'GET /api/v1/auth/session': () => jsonResponse({ title: 'Service unavailable', detail: 'PostgreSQL is unavailable' }, 503) });
+    renderAt('/hosts');
+    expect(await screen.findByText('Could not check your session')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /retry/i })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Sign in' })).not.toBeInTheDocument();
+  });
+});
+
+describe('first-run setup', () => {
+  it('asks for the setup code and creates the administrator', async () => {
+    let done = false;
+    const calls = mockApi({
+      'GET /api/v1/auth/session': () => session(done ? { user: admin } : { setup_required: true })(),
+      'POST /api/v1/auth/setup': () => {
+        done = true;
+        return jsonResponse({ setup_required: false, user: admin });
+      },
+      'GET /api/v1/hosts': emptyHosts,
+    });
+    const { router } = renderAt('/');
+    expect(await screen.findByRole('heading', { name: 'Welcome to Hostlight' })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/setup');
+
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText('Setup code'), 'ABCD-EFGH-JKMN');
+    await user.type(screen.getByLabelText('User name'), 'ada');
+    await user.type(screen.getByLabelText('Password'), 'short');
+    await user.type(screen.getByLabelText('Confirm password'), 'different');
+    await user.click(screen.getByRole('button', { name: /create administrator/i }));
+    expect(screen.getByText('Use at least 12 characters.')).toBeInTheDocument();
+    expect(screen.getByText('The passwords do not match.')).toBeInTheDocument();
+    expect(calls.some((c) => c.method === 'POST')).toBe(false);
+
+    await user.clear(screen.getByLabelText('Password'));
+    await user.type(screen.getByLabelText('Password'), 'correct horse battery');
+    await user.clear(screen.getByLabelText('Confirm password'));
+    await user.type(screen.getByLabelText('Confirm password'), 'correct horse battery');
+    await user.click(screen.getByRole('button', { name: /create administrator/i }));
+    expect(await screen.findByTestId('no-hosts')).toBeInTheDocument();
+    const body = JSON.parse(String(calls.find((c) => c.method === 'POST')!.init!.body));
+    expect(body).toEqual({ setup_code: 'ABCD-EFGH-JKMN', user_name: 'ada', password: 'correct horse battery' });
+  });
+
+  it('is not reachable once an administrator exists', async () => {
+    mockApi({ 'GET /api/v1/auth/session': session({}) });
+    const { router } = renderAt('/setup');
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/login');
+  });
+});
+
+describe('roles', () => {
+  const users: User[] = [
+    { ...admin, created_at: '2026-12-01T00:00:00Z', last_login_at: new Date().toISOString() },
+    { ...viewer, created_at: '2026-12-02T00:00:00Z', last_login_at: null },
+  ];
+
+  it('hides user management from viewers', async () => {
+    mockApi({ 'GET /api/v1/auth/session': session({ user: viewer }), 'GET /api/v1/hosts': emptyHosts });
+    const { router } = renderAt('/users');
+    expect(await screen.findByTestId('no-hosts')).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/hosts');
+    expect(screen.queryByRole('link', { name: 'Users' })).not.toBeInTheDocument();
+  });
+
+  it('lets admins list, add and delete users', async () => {
+    const calls = mockApi({
+      'GET /api/v1/auth/session': session({ user: admin }),
+      'GET /api/v1/users': () => jsonResponse({ users }),
+      'POST /api/v1/users': () => jsonResponse(users[1], 201),
+      'DELETE /api/v1/users/': () => new Response(null, { status: 204 }),
+    });
+    renderAt('/users');
+    const table = await screen.findByTestId('users-table');
+    const rows = within(table).getAllByRole('row');
+    expect(rows).toHaveLength(3);
+    expect(rows[1]).toHaveTextContent('You'); // no delete button for yourself
+    expect(rows[2]).toHaveTextContent('Never');
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Add user' }));
+    const form = screen.getByRole('region', { name: 'Add user' });
+    await user.type(within(form).getByLabelText('User name'), 'bob');
+    await user.selectOptions(within(form).getByLabelText('Role'), 'admin');
+    await user.type(within(form).getByLabelText('Initial password'), 'a long initial password');
+    await user.click(within(form).getByRole('button', { name: 'Add user' }));
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Add user' })).not.toBeInTheDocument());
+    const post = calls.find((c) => c.method === 'POST')!;
+    expect(JSON.parse(String(post.init!.body))).toEqual({ user_name: 'bob', password: 'a long initial password', role: 'admin' });
+
+    await user.click(screen.getByRole('button', { name: 'Delete vic' }));
+    await user.click(screen.getByRole('button', { name: 'Delete vic' }));
+    await waitFor(() => expect(calls.some((c) => c.method === 'DELETE' && c.url === '/api/v1/users/u2')).toBe(true));
+  });
+});
+
+describe('session helpers', () => {
+  it('only follows same-app redirects', () => {
+    expect(safeRedirect('/hosts/abc?range=1h')).toBe('/hosts/abc?range=1h');
+    expect(safeRedirect('//evil.example')).toBe('/hosts');
+    expect(safeRedirect('/\\evil.example')).toBe('/hosts');
+    expect(safeRedirect('https://evil.example')).toBe('/hosts');
+    expect(safeRedirect(undefined)).toBe('/hosts');
+  });
+
+  it('checks passwords like the server', () => {
+    expect(passwordProblem('elevenchars', 'x')).toMatch(/12/);
+    expect(passwordProblem('ada-the-admin', 'Ada-The-Admin')).toMatch(/user name/);
+    expect(passwordProblem('correct horse battery', 'ada')).toBeNull();
+  });
+});

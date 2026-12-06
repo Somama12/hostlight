@@ -4,7 +4,7 @@
 > uses these tokens. Do not introduce colors, sizes, spacing or radii that are not
 > defined here; add them here first, with a reason.
 
-Last updated: 2026-12-05 · Status: in use since M2 (`src/web/src/styles/tokens.css` mirrors these tokens)
+Last updated: 2026-12-06 · Status: in use since M2 (`src/web/src/styles/tokens.css` mirrors these tokens)
 
 ## 1. Brand identity
 
@@ -200,3 +200,10 @@ data table alternative), no information by color alone.
   implemented in the web app. Shell, controls, stat tiles, badges, panels,
   charts and tables follow sections 6 to 9. Not built yet: light theme, toasts,
   modals, collapsible sidebar toggle (the sidebar collapses by width only).
+* 2026-12-06 (M2.1): sign-in and setup pages (a centered 420 px card on the
+  canvas), form fields (label above, hint or error below, `aria-invalid` and
+  `aria-describedby` wired), primary button (accent background, `accent-fg`
+  text, 6.5:1 contrast), danger button (error-colored text and border, 5.5:1, used only
+  in a two-step inline confirmation instead of a modal), success callout, user
+  menu at the right of the top bar (display name, role badge, sign-out), and an
+  "Administration" sidebar group shown to admins only. No new tokens.

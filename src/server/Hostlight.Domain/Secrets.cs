@@ -3,7 +3,7 @@ using System.Security.Cryptography;
 namespace Hostlight.Domain;
 
 /// <summary>
-/// Random bearer secrets (enrollment tokens, agent keys). Only SHA-256 hashes are
+/// Random bearer secrets (enrollment tokens, agent keys, session tokens). Only SHA-256 hashes are
 /// stored. A prefix makes leaked secrets recognizable to secret scanners.
 /// </summary>
 public static class Secrets
@@ -13,6 +13,9 @@ public static class Secrets
 
     /// <summary>Prefix of agent keys.</summary>
     public const string AgentKeyPrefix = "hlak_";
+
+    /// <summary>Prefix of browser session tokens (cookie value).</summary>
+    public const string SessionTokenPrefix = "hlst_";
 
     /// <summary>Number of characters of a secret that may be shown in the UI and logs.</summary>
     public const int DisplayLength = 12;

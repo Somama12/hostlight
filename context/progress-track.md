@@ -4,16 +4,16 @@
 > tests and documentation are all satisfactory. Status markers:
 > `[ ]` not started · `[~]` in progress · `[!]` blocked · `[x]` done.
 
-Last updated: 2026-12-05 (M2)
+Last updated: 2026-12-06 (M2.1)
 
 ## Current status
 
 | | |
 |---|---|
 | Project stage | Building the MVP |
-| Current milestone | M2 (dashboard and query API): built and verified, pull request in review |
-| Overall status | Agent to dashboard works end to end: hosts overview and host dashboards over the real pipeline; no login yet; ADR-013 to ADR-015 accepted |
-| Code written | Go agent (`src/agent`), ASP.NET Core server (`src/server`) with Query module, React dashboard (`src/web`), tests (`tests/server`, Go and web tests next to code, Playwright in `src/web/e2e`), Compose stack, server image with UI, CI |
+| Current milestone | M2.1 (user accounts and sign-in): merged (PR #11); next milestone not chosen yet |
+| Overall status | Agent to dashboard works end to end behind sign-in: first-run admin setup, admin and viewer roles, user management; ADR-013 to ADR-016 accepted |
+| Code written | Go agent (`src/agent`), ASP.NET Core server (`src/server`) with Query module and user accounts, React dashboard (`src/web`), tests (`tests/server`, Go and web tests next to code, Playwright in `src/web/e2e`), Compose stack, server image with UI, CI |
 | Published | <https://github.com/Somama12/hostlight> (public since 2026-12-05) |
 
 ### Decisions (approved by the maintainer, 2026-12-05)
@@ -47,8 +47,8 @@ Last updated: 2026-12-05 (M2)
 3. **Maintainer's Mac toolchain** not inspected (no folder connected).
 4. **Docker image builds in the cloud workspace** need the workspace proxy CA
    injected locally (not committed); GitHub runners build the Dockerfile as is.
-5. **No authentication on the dashboard and query API** (M2 shipped without
-   it; documented in the README security note). Recommended next milestone.
+5. **Authentication:** built in M2.1 (ADR-016, accepted 2026-12-06). Still missing:
+   API keys for automation, audit log, OIDC (M7).
 6. **Repository visibility:** the maintainer asked on 2026-12-05 to keep the
    repository private, but it has been public since 2026-12-05 by an earlier
    approval. Not changed; awaiting the maintainer's decision.
@@ -223,14 +223,58 @@ All results from runs on 2026-12-05 in the cloud workspace (Ubuntu 24.04,
       PostgreSQL 24 to 51 MiB, agent 14.3 MiB. Under the nonstop 10-client
       load, ClickHouse hit its 2-CPU limit at 330 MiB; server 154 MiB.
 - [~] CI on GitHub for this pull request: see the pull request
-- [ ] Authentication (local accounts, sessions, roles) and first-admin setup:
-      moved to the next milestone
+- [x] Authentication (local accounts, sessions, roles) and first-admin setup:
+      done in M2.1 below
 - [ ] 1-minute and 1-hour rollups: deferred, raw reads are fast enough at the
       measured scale (system-design.md 4.3)
 - [ ] OpenAPI document for the REST API
 - [ ] Run on an actual 2 vCPU / 4 GB VM and the 7-day stability run
 - [ ] Ingest keys for OTel SDKs and Collectors (carried over from M1)
 - [ ] Dashboard verified on Safari and Firefox (only Chromium tested)
+
+## M2.1 - User accounts and sign-in
+
+Status: merged to `main` (PR #11, 2026-12-06), all 8 CI checks green.
+All results from runs on 2026-12-06 in the cloud workspace (Ubuntu 24.04,
+4 vCPU) unless stated.
+
+- [x] ADR-016 accepted by the maintainer (2026-12-06): local accounts, server-side sessions in
+      PostgreSQL, header-based CSRF protection, setup code in the server log
+- [x] PostgreSQL migration `UsersAndSessions`: `users`, `user_sessions`
+- [x] Server: password hashing (ASP.NET Core Identity PBKDF2), sign-in with
+      per-address rate limit (20/min) and per-account lockout (5 failures,
+      15 min), opaque session cookie (HTTP-only, SameSite=Strict, Secure when
+      configured), 12 h idle and 7 d absolute expiry, revocation on sign-out,
+      password change and user deletion
+- [x] First-run setup: one-time code printed in the server log, exactly one
+      admin even with concurrent attempts (advisory lock)
+- [x] Roles `admin` and `viewer` as endpoint policies; `/api/v1/hosts...` needs
+      a session; `/api/v1/users` needs admin; agent and OTLP endpoints unchanged
+- [x] PostgreSQL down: session checks answer 503 with `Retry-After`, never 401
+- [x] CLI: `users list`, `users create`, `users reset-password` (password on
+      stdin; reset also clears lockout and ends sessions)
+- [x] Web: setup page, sign-in page with return to the requested page, user
+      menu with sign-out, Users page (admins: add, list, two-step delete),
+      Account page (change password), automatic return to sign-in on 401,
+      "could not check your session" state with retry
+- [x] Tests
+  - Server unit tests: 83 pass (23 new). Integration tests (real PostgreSQL 18
+    and ClickHouse 26.8): 51 pass (10 new identity tests; Query API tests now
+    sign in; PostgreSQL-down test now checks 503 with a session cookie).
+  - Web unit tests (Vitest): 31 pass (10 new). ESLint and `tsc` clean.
+  - Playwright: 15 tests in `scripts/e2e.sh` (6 new: setup with the code from
+    the log and a wrong code first, setup cannot run twice, API refuses
+    requests without a session, sign-in and return to the requested page,
+    sign-out revokes the cookie server-side, admin adds a viewer who cannot
+    manage users and loses access when deleted, password change).
+- [x] End to end: `scripts/e2e.sh 60` passed on a fresh stack (setup code read
+      from the server log, 401 without a session, all browser phases, ClickHouse
+      and PostgreSQL outages with the same session surviving). Idle memory:
+      server 179 MiB, PostgreSQL 24 MiB, ClickHouse 108 MiB, agent 14.3 MiB.
+- [ ] API keys for scripts and automation
+- [ ] Audit log of sign-ins and user changes
+- [ ] Changing a user's role in the UI (delete and re-add for now)
+- [ ] Content-Security-Policy header
 
 ## M3 - Log management
 
