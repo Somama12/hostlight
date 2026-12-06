@@ -13,6 +13,9 @@ import { HostsPage } from './pages/HostsPage';
 import { LogsPage } from './pages/LogsPage';
 import { isLogLevel, type LogSearch } from './lib/logs';
 import { UsersPage } from './pages/UsersPage';
+import { IngestKeysPage } from './pages/IngestKeysPage';
+import { AuditPage } from './pages/AuditPage';
+import { RetentionPage } from './pages/RetentionPage';
 import { forgetSession, isAdmin, safeRedirect, sessionQuery } from './lib/session';
 import { isRefreshInterval, isTimeRange, type RefreshInterval, type TimeRange } from './lib/time';
 
@@ -119,6 +122,33 @@ export const usersRoute = createRoute({
   component: UsersPage,
 });
 
+export const ingestKeysRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/settings/api-keys',
+  beforeLoad: ({ context }) => {
+    if (!isAdmin(context.user)) throw redirect({ to: '/hosts' });
+  },
+  component: IngestKeysPage,
+});
+
+export const auditRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/settings/audit',
+  beforeLoad: ({ context }) => {
+    if (!isAdmin(context.user)) throw redirect({ to: '/hosts' });
+  },
+  component: AuditPage,
+});
+
+export const retentionRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/settings/retention',
+  beforeLoad: ({ context }) => {
+    if (!isAdmin(context.user)) throw redirect({ to: '/hosts' });
+  },
+  component: RetentionPage,
+});
+
 export const accountRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/account',
@@ -176,6 +206,9 @@ const routeTree = rootRoute.addChildren([
     silencesRoute,
     channelsRoute,
     usersRoute,
+    ingestKeysRoute,
+    auditRoute,
+    retentionRoute,
     accountRoute,
   ]),
 ]);

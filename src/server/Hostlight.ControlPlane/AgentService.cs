@@ -145,7 +145,11 @@ public sealed partial class AgentService(HostlightDbContext db, TimeProvider tim
     public async Task<bool> HeartbeatAsync(IngestPrincipal principal, HostInfo? host, string? agentVersion, AgentStatus? status, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(principal);
-        var agent = await db.Agents.SingleOrDefaultAsync(a => a.Id == principal.AgentId && a.TenantId == principal.TenantId, ct).ConfigureAwait(false);
+        if (principal.AgentId is not { } agentId)
+        {
+            return false; // ingest keys belong to no host
+        }
+        var agent = await db.Agents.SingleOrDefaultAsync(a => a.Id == agentId && a.TenantId == principal.TenantId, ct).ConfigureAwait(false);
         if (agent is null || agent.RevokedAt is not null)
         {
             return false;

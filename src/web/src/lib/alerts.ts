@@ -32,13 +32,17 @@ export function formatSeconds(seconds: number): string {
 const AGG_TEXT: Record<string, string> = { avg: 'average', max: 'maximum', min: 'minimum', last: 'latest value' };
 
 /** One sentence: "CPU usage above 90 % (average over 5 min) for 10 min". */
-export function describeCondition(rule: Pick<AlertRule, 'signal' | 'metric' | 'operator' | 'threshold' | 'aggregation' | 'window_seconds' | 'for_seconds' | 'filters'>,
+export function describeCondition(
+  rule: Pick<AlertRule, 'signal' | 'metric' | 'operator' | 'threshold' | 'aggregation' | 'window_seconds' | 'for_seconds' | 'filters'> & { query?: string | null },
   signal: SignalInfo | undefined): string {
   const what = rule.signal === 'metric' ? (rule.metric ?? 'Metric') : (signal?.label ?? rule.signal);
   const unit = signal?.unit ?? 'value';
   let text: string;
   if (rule.signal === 'host_offline') {
     text = `No data for more than ${formatSeconds(rule.threshold)}`;
+  } else if (rule.signal === 'log_count') {
+    const more = rule.operator === 'below' ? 'Fewer' : 'More';
+    text = `${more} than ${formatAlertValue('value', rule.threshold)} log records matching "${rule.query ?? ''}" in ${formatSeconds(rule.window_seconds)}`;
   } else {
     text = `${what} ${rule.operator} ${formatAlertValue(unit, rule.threshold)}`;
     if (signal?.uses_window) {

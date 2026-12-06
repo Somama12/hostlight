@@ -99,6 +99,7 @@ public static class Signals
     public const string Disk = "disk_utilization";
     public const string LoadPerCpu = "load_per_cpu";
     public const string Metric = "metric";
+    public const string LogCount = "log_count";
 
     public const string MountpointLabel = "system.filesystem.mountpoint";
 
@@ -114,6 +115,8 @@ public static class Signals
         new(LoadPerCpu, "Load per CPU", Units.Ratio, true, "5-minute load average divided by the number of CPUs.", Operators.Above, 2, []),
         new(Metric, "Any metric", Units.Value, true, "Any gauge metric, one alert per series. Filter on labels to narrow it.", Operators.Above, 0,
             ["*"]),
+        new(LogCount, "Log search", Units.Value, true,
+            "Number of log records matching a search over the window, e.g. level:error service:api. One alert per rule.", Operators.Above, 0, []),
     ];
 
     public static SignalInfo? Find(string? id) => All.FirstOrDefault(s => s.Id == id);

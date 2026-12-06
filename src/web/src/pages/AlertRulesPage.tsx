@@ -119,6 +119,8 @@ export function AlertRuleEditPage() {
 const WINDOWS = [60, 120, 300, 600, 900, 1800, 3600];
 const FORS = [0, 60, 120, 300, 600, 900, 1800, 3600];
 const minutesLabel = (s: number) => (s === 0 ? 'At once' : s < 3600 ? `${s / 60} min` : `${s / 3600} h`);
+const REPEATS = [0, 1800, 3600, 4 * 3600, 12 * 3600, 86400];
+const repeatLabel = (s: number) => (s === 0 ? 'Once' : s < 3600 ? `Every ${s / 60} min` : s < 86400 ? `Every ${s / 3600} h` : 'Every day');
 
 function RuleForm({ rule, signals }: { rule: AlertRule | null; signals: SignalInfo[] }) {
   const admin = isAdmin(useQuery(sessionQuery).data?.user);
@@ -131,6 +133,7 @@ function RuleForm({ rule, signals }: { rule: AlertRule | null; signals: SignalIn
   const [signalId, setSignalId] = useState(rule?.signal ?? 'cpu_utilization');
   const signal = signals.find((s) => s.id === signalId);
   const [metric, setMetric] = useState(rule?.metric ?? '');
+  const [query, setQuery] = useState(rule?.query ?? '');
   const [operator, setOperator] = useState<Operator>(rule?.operator ?? 'above');
   const [threshold, setThreshold] = useState(String(rule?.threshold ?? signal?.default_threshold ?? 90));
   const [aggregation, setAggregation] = useState<Aggregation>(rule?.aggregation ?? 'avg');
@@ -141,6 +144,7 @@ function RuleForm({ rule, signals }: { rule: AlertRule | null; signals: SignalIn
   const [allHosts, setAllHosts] = useState(!rule?.host_ids.length);
   const [hostIds, setHostIds] = useState<string[]>(rule?.host_ids ?? []);
   const [channelIds, setChannelIds] = useState<string[]>(rule?.channel_ids ?? []);
+  const [repeatSeconds, setRepeat] = useState(rule?.repeat_interval_seconds ?? 0);
   const [filterText, setFilterText] = useState(
     Object.entries(rule?.filters ?? {})
       .map(([k, v]) => `${k}=${v}`)
@@ -165,6 +169,7 @@ function RuleForm({ rule, signals }: { rule: AlertRule | null; signals: SignalIn
     severity,
     signal: signalId,
     metric: signalId === 'metric' ? metric : null,
+    query: signalId === 'log_count' ? query : null,
     filters: signal?.filter_keys.length ? parseFilters() : {},
     aggregation,
     window_seconds: windowSeconds,
@@ -173,6 +178,7 @@ function RuleForm({ rule, signals }: { rule: AlertRule | null; signals: SignalIn
     for_seconds: forSeconds,
     host_ids: allHosts ? [] : hostIds,
     channel_ids: channelIds,
+    repeat_interval_seconds: repeatSeconds || null,
   });
 
   const save = useMutation({
@@ -206,7 +212,17 @@ function RuleForm({ rule, signals }: { rule: AlertRule | null; signals: SignalIn
   };
   const unitSuffix = signal?.unit === 'percent' ? '%' : signal?.unit === 'seconds' ? 'seconds' : '';
   const preview = describeCondition(
-    { signal: signalId, metric, operator, threshold: Number(threshold), aggregation, window_seconds: windowSeconds, for_seconds: forSeconds, filters: parseFilters() },
+    {
+      signal: signalId,
+      metric,
+      query,
+      operator,
+      threshold: Number(threshold),
+      aggregation,
+      window_seconds: windowSeconds,
+      for_seconds: forSeconds,
+      filters: parseFilters(),
+    },
     signal,
   );
 
@@ -276,21 +292,27 @@ function RuleForm({ rule, signals }: { rule: AlertRule | null; signals: SignalIn
                 <Field label="Metric name" hint="A gauge metric, e.g. system.process.count">
                   {(p) => <input {...p} className="input mono" value={metric} onChange={(e) => setMetric(e.target.value)} />}
                 </Field>
+              ) : signalId === 'log_count' ? (
+                <Field label="Log search" hint={'Same syntax as the Logs page, e.g. level:error service:api -"health check"'}>
+                  {(p) => <input {...p} className="input mono" maxLength={1024} value={query} onChange={(e) => setQuery(e.target.value)} />}
+                </Field>
               ) : (
                 <div />
               )}
               {signal?.uses_window && (
                 <>
-                  <Field label="Aggregation" hint="How the samples in the window become one value">
-                    {(p) => (
-                      <select {...p} className="input" value={aggregation} onChange={(e) => setAggregation(e.target.value as Aggregation)}>
-                        <option value="avg">Average</option>
-                        <option value="max">Maximum</option>
-                        <option value="min">Minimum</option>
-                        <option value="last">Latest value</option>
-                      </select>
-                    )}
-                  </Field>
+                  {signalId !== 'log_count' && (
+                    <Field label="Aggregation" hint="How the samples in the window become one value">
+                      {(p) => (
+                        <select {...p} className="input" value={aggregation} onChange={(e) => setAggregation(e.target.value as Aggregation)}>
+                          <option value="avg">Average</option>
+                          <option value="max">Maximum</option>
+                          <option value="min">Minimum</option>
+                          <option value="last">Latest value</option>
+                        </select>
+                      )}
+                    </Field>
+                  )}
                   <Field label="Window">
                     {(p) => (
                       <select {...p} className="input" value={windowSeconds} onChange={(e) => setWindow(Number(e.target.value))}>
@@ -321,6 +343,17 @@ function RuleForm({ rule, signals }: { rule: AlertRule | null; signals: SignalIn
                     {FORS.map((f) => (
                       <option key={f} value={f}>
                         {minutesLabel(f)}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </Field>
+              <Field label="Notify while firing" hint="Send the alert again as a reminder until it resolves">
+                {(p) => (
+                  <select {...p} className="input" value={repeatSeconds} onChange={(e) => setRepeat(Number(e.target.value))}>
+                    {(REPEATS.includes(repeatSeconds) ? REPEATS : [...REPEATS, repeatSeconds].sort((a, b) => a - b)).map((r) => (
+                      <option key={r} value={r}>
+                        {REPEATS.includes(r) ? repeatLabel(r) : `Every ${Math.round(r / 60)} min`}
                       </option>
                     ))}
                   </select>

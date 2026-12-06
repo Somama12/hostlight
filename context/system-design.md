@@ -303,9 +303,9 @@ limits and authentication. As built for logs:
 
 | Surface | Protocol | Auth | Notes |
 |---|---|---|---|
-| Telemetry ingest | OTLP gRPC :4317 (metrics and logs), OTLP HTTP `/v1/metrics` and `/v1/logs` on :4318 and :8080 | Agent key [built]; ingest keys for SDKs (planned, M2) | Standard OTLP so any SDK/Collector works. Protobuf or JSON, gzip or identity. Retryable failures: HTTP 503 + `Retry-After`, gRPC `UNAVAILABLE` |
+| Telemetry ingest | OTLP gRPC :4317 (metrics and logs), OTLP HTTP `/v1/metrics` and `/v1/logs` on :4318 and :8080 | Agent key [built]; ingest key `hlik_` for SDKs and Collectors [built, M5]: write-only, no host identity (a sent `hostlight.agent.id` is dropped) | Standard OTLP so any SDK/Collector works. Protobuf or JSON, gzip or identity. Retryable failures: HTTP 503 + `Retry-After`, gRPC `UNAVAILABLE` |
 | Agent control | REST `POST /api/v1/agents/enroll`, `POST /api/v1/agents/heartbeat` | Enrollment token, then agent key | JSON in snake_case. Enroll is rate limited to 30 requests/min per client IP. Errors are RFC 9457 problem details |
-| UI and automation | REST `/api/v1/...` JSON. Built (M2): `GET /api/v1/hosts`, `/hosts/{id}`, `/hosts/{id}/metrics`, `/hosts/{id}/timeseries`; (M2.1): `/api/v1/auth/*`, `/api/v1/users`; (M4): `/api/v1/alerts/{signals,active,history,rules,channels,deliveries,silences}`; (M3): `/api/v1/logs`, `/logs/histogram`, `/logs/facets`, `/logs/tail` (server-sent events) (see `docs/api/`) | Session cookie with roles (M2.1, ADR-016); API keys for automation planned | Versioned; OpenAPI document generated from code (planned) |
+| UI and automation | REST `/api/v1/...` JSON. Built (M2): `GET /api/v1/hosts`, `/hosts/{id}`, `/hosts/{id}/metrics`, `/hosts/{id}/timeseries`; (M2.1): `/api/v1/auth/*`, `/api/v1/users`; (M4): `/api/v1/alerts/{signals,active,history,rules,channels,deliveries,silences}`; (M3): `/api/v1/logs`, `/logs/histogram`, `/logs/facets`, `/logs/tail` (server-sent events); (M5): `/api/v1/ingest-keys` (admin) (see `docs/api/`) | Session cookie with roles (M2.1, ADR-016); API keys for automation planned | Versioned; OpenAPI document generated from code (planned) |
 | Health | `/healthz` (liveness), `/readyz` (readiness: PG + CH reachable, migrations applied) | None, no sensitive data | |
 | Self-metrics | `/metrics` Prometheus format | Disabled by default or bound to an internal port | |
 
@@ -418,7 +418,7 @@ error) and `alert_silences`. Planned core entities:
 `environments`, `agents` (id, host identity, version, last_heartbeat, key hash,
 environment), `enrollment_tokens` (hash, expiry, max uses), `dashboards`
 (JSON layout with schema version), `notification_channels` (config, secrets
-encrypted at rest), `alert_rules`, `alert_states`, `alert_events`, `audit_log`.
+encrypted at rest), `alert_rules`, `alert_states`, `alert_events`, `audit_events` and `settings` (built in M5).
 
 ## 7. Agent registration and identity
 
@@ -499,6 +499,9 @@ encrypted at rest), `alert_rules`, `alert_states`, `alert_events`, `audit_log`.
   and reset passwords from the CLI.
 * **Machines**: agent keys and ingest keys are random 256-bit secrets, stored as
   SHA-256 hashes, sent as Bearer tokens, revocable, scoped (ingest-only vs API).
+  Ingest keys (built in M5, table `ingest_keys`) are created by admins in the UI
+  or CLI, shown once, capped at 100 active keys, and cannot heartbeat or carry
+  an agent identity.
 * **Authorization**: roles `admin` and `viewer` (built in M2.1), enforced by
   ASP.NET Core policies at the endpoint level: the host and time-series API
   needs either role, user management needs `admin`; alert rules, channels and
@@ -613,8 +616,15 @@ read-only root filesystem and `no-new-privileges`).
   `Permissions-Policy`; the Playwright suite fails on any CSP violation.
   `X-Forwarded-For` is honored only from proxies listed in
   `HOSTLIGHT_TRUSTED_PROXIES`, so the sign-in rate limit works behind a reverse
-  proxy without letting clients fake their address. Not yet built: per-user
-  query rate limits, audit log of sign-ins and user changes. Query endpoints accept no SQL; names in
+  proxy without letting clients fake their address. An audit log (M5, table
+  `audit_events`, `GET /api/v1/audit-events`, page **Administration > Audit
+  log**) records sign-ins (including failures and lockouts), sign-outs, password
+  changes, user, API key, enrollment token and agent changes, and alert rule,
+  channel and silence changes, with actor, client address and target, never
+  secrets. Entries are written in their own transaction after the change
+  succeeds (a failed audit write is logged, it does not fail the change) and
+  pruned after `Audit:RetentionDays` (365). Not yet built: per-user query rate
+  limits. Query endpoints accept no SQL; names in
   query parameters are restricted to `[A-Za-z0-9_.-:/]`, and all values are
   ClickHouse server-side parameters.
 * Supply chain: Dependabot, `dotnet list package --vulnerable`, `govulncheck`,
@@ -996,8 +1006,15 @@ ClickHouse replication/sharding.
 * **Consequences:** Per pass, about one ClickHouse query per enabled rule
   (two for memory, swap and load) and one short PostgreSQL transaction; at most
   500 instances per rule. Losing `HOSTLIGHT_SECRET_KEY` means re-entering
-  channel settings. No repeat notifications for long-firing alerts, no grouping,
-  no escalation yet.
+  channel settings. Repeat notifications (M5): a rule's
+  `repeat_interval_seconds` re-sends the firing message (`repeat: true`,
+  `[STILL FIRING]`) while the alert keeps firing, after a firing notice went
+  out and not during a silence; `alert_instances.last_notified_at` tracks it.
+  Log-search rules (M5, signal `log_count`, column `alert_rules.query`) count
+  records matching a Logs page search over the window with one ClickHouse
+  `count()`; they have a single instance (`logs`, no host), whose value is 0
+  when nothing matches, so silence resolves the alert instead of turning into
+  no data. Host scope becomes a `host_id IN` filter. No grouping or escalation yet.
 * **Verification:** 40 unit tests (state machine, signal maths, formatting,
   payloads, encryption, backoff); 8 integration tests against real PostgreSQL
   and ClickHouse (roles and validation, pending to firing to resolved with one
@@ -1049,9 +1066,21 @@ ClickHouse replication/sharding.
     phrases, `-exclusions`, `host:`, `service:`, `source:`, `level:` and
     `@attribute:value`; everything becomes server-side parameters (LIKE
     wildcards escaped). Paging is a keyset cursor on (time, record id).
+  * **JSON lines** (M5): the server parses a string body that is one JSON
+    object (`Ingestion:ParseJsonLogs`, default on). The message key (`message`,
+    `msg`, `@m`, `@mt`, `log`) becomes the body; the level key (`level`,
+    `severity`, `lvl`, `@l`, `log.level`, `levelname`, `loglevel`; pino numbers)
+    sets the severity for agent-collected lines (an SDK's explicit severity is
+    kept); other fields become attributes, nested objects flattened with dots,
+    within the attribute limits. Record attributes win over line fields. Parsing
+    is on the server so agents stay simple and old agents benefit.
   * **Retention** is `Logs:RetentionDays` (default 7, 1 to 365), applied at
     start-up with `ALTER TABLE ... MODIFY TTL`; whole daily partitions are dropped.
-    A UI setting is left for later.
+    Since M5 an admin can change it under **Administration > Data retention**
+    (`PUT /api/v1/settings/retention`): the value is applied to ClickHouse first,
+    then saved in the PostgreSQL `settings` table, where it overrides the
+    configuration on every start. Metric retention stays fixed at 15 days
+    (the dashboard's longest range depends on it).
   * **Live tail in-process, over server-sent events.** Ingestion publishes rows
     after the durable write to a hub; each subscriber filters in memory with the
     same rules as search (unit-tested for parity) and has a bounded queue. SSE

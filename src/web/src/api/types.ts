@@ -122,6 +122,58 @@ export interface UserListResponse {
   users: User[];
 }
 
+/** An ingest key for OpenTelemetry SDKs and Collectors (GET /api/v1/ingest-keys). The secret is never listed. */
+export interface IngestKey {
+  id: string;
+  name: string;
+  key_prefix: string;
+  created_by: string | null;
+  created_at: string;
+  last_used_at: string | null;
+  revoked_at: string | null;
+}
+
+export interface IngestKeyListResponse {
+  keys: IngestKey[];
+}
+
+/** One audit log entry (GET /api/v1/audit-events), newest first. */
+export interface AuditEvent {
+  id: number;
+  at: string;
+  actor: string;
+  actor_user_id: string | null;
+  ip_address: string | null;
+  action: string;
+  target_type: string | null;
+  target_id: string | null;
+  target_name: string | null;
+  details: Record<string, string> | null;
+}
+
+export interface AuditEventsResponse {
+  events: AuditEvent[];
+  next_cursor: string | null;
+}
+
+/** GET/PUT /api/v1/settings/retention (admin). */
+export interface RetentionSettings {
+  logs_days: number;
+  logs_days_source: 'ui' | 'config';
+  logs_days_updated_at: string | null;
+  logs_days_updated_by: string | null;
+  metrics_days: number;
+  alert_history_days: number;
+  audit_days: number;
+  storage: { table: string; rows: number; bytes_on_disk: number }[];
+}
+
+/** Returned once by POST /api/v1/ingest-keys. */
+export interface CreatedIngestKey {
+  key: IngestKey;
+  secret: string;
+}
+
 // ---------------------------------------------------------------- alerting (ADR-017)
 
 export type Severity = 'critical' | 'warning' | 'info';
@@ -158,6 +210,10 @@ export interface AlertRule {
   for_seconds: number;
   host_ids: string[];
   channel_ids: string[];
+  /** Firing notification repeated this often while the alert keeps firing; null sends it once. */
+  repeat_interval_seconds: number | null;
+  /** Log search counted by the log_count signal. */
+  query: string | null;
   unit: SignalUnit;
   created_at: string;
   updated_at: string;
@@ -171,7 +227,7 @@ export interface AlertRule {
 export type AlertRuleInput = Pick<
   AlertRule,
   'name' | 'severity' | 'signal' | 'aggregation' | 'window_seconds' | 'operator' | 'threshold' | 'for_seconds' | 'host_ids' | 'channel_ids' | 'filters'
-> & { description?: string | null; enabled?: boolean; metric?: string | null };
+> & { description?: string | null; enabled?: boolean; metric?: string | null; repeat_interval_seconds?: number | null; query?: string | null };
 
 export interface ActiveAlert {
   id: string;

@@ -13,8 +13,10 @@ public sealed record AlertHost(Guid AgentId, string HostName, DateTimeOffset? La
 /// Turns a rule into current values per instance. One ClickHouse read per metric the
 /// signal needs, over the rule's window, for all hosts at once.
 /// </summary>
-public sealed class SignalReader(IMetricStore store)
+public sealed class SignalReader(IMetricStore store, ILogStore? logs = null)
 {
+    /// <summary>The single instance of a log-search rule.</summary>
+    public const string LogInstanceKey = "logs";
     /// <summary>A rule never produces more instances than this (custom metrics with many series).</summary>
     public const int MaxInstancesPerRule = 500;
 
@@ -32,6 +34,11 @@ public sealed class SignalReader(IMetricStore store)
         ArgumentNullException.ThrowIfNull(lastSeen);
         var filters = ParseFilters(rule.Filters);
         var from = now.AddSeconds(-Math.Max(rule.WindowSeconds, 60));
+        if (rule.Signal == Signals.LogCount)
+        {
+            // Always one value, 0 when nothing matches: no matches is a recovery, not missing data.
+            return [await LogCountAsync(rule, from, now, ct).ConfigureAwait(false)];
+        }
         Task<IReadOnlyList<WindowStats>> W(string metric, Dictionary<string, string>? f = null) =>
             store.ReadWindowAsync(Tenants.Default, metric, f ?? [], from, now, ct);
 
@@ -52,6 +59,29 @@ public sealed class SignalReader(IMetricStore store)
         return [.. values.Where(v => InScope(rule, v.AgentId) && !double.IsNaN(v.Value) && !double.IsInfinity(v.Value))
             .OrderBy(v => v.Key, StringComparer.Ordinal).Take(MaxInstancesPerRule)];
     }
+
+    private async Task<InstanceValue> LogCountAsync(AlertRule rule, DateTimeOffset from, DateTimeOffset now, CancellationToken ct)
+    {
+        if (logs is null)
+        {
+            throw new InvalidOperationException("Log search is not available.");
+        }
+        if (!LogQueryParser.TryParse(rule.Query, LogFilterFor(rule), out var filter, out var error))
+        {
+            throw new InvalidOperationException($"The log search is not valid: {error}");
+        }
+        var n = await logs.CountAsync(Tenants.Default, filter, ToNanos(from), ToNanos(now), ct).ConfigureAwait(false);
+        return new InstanceValue(LogInstanceKey, null, new Dictionary<string, string>(), n);
+    }
+
+    /// <summary>A log-search rule limited to hosts searches only their logs.</summary>
+    public static LogFilter LogFilterFor(AlertRule rule)
+    {
+        ArgumentNullException.ThrowIfNull(rule);
+        return new LogFilter { HostIds = [.. rule.HostIds.Select(h => h.ToString("D"))] };
+    }
+
+    private static long ToNanos(DateTimeOffset t) => t.ToUnixTimeMilliseconds() * 1_000_000;
 
     public static bool InScope(AlertRule rule, Guid? agentId) =>
         rule.HostIds.Count == 0 || (agentId is { } id && rule.HostIds.Contains(id));

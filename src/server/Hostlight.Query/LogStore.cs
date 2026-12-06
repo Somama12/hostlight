@@ -48,6 +48,8 @@ public interface ILogStore
     Task<IReadOnlyList<LogRow>> SearchAsync(string tenant, LogFilter filter, long fromNs, long toNs, LogCursor? before, int limit, CancellationToken ct);
     Task<LogHistogram> HistogramAsync(string tenant, LogFilter filter, QueryWindow window, CancellationToken ct);
     Task<LogFacets> FacetsAsync(string tenant, long fromNs, long toNs, int limit, CancellationToken ct);
+    /// <summary>Number of matching records (log-search alerts).</summary>
+    Task<long> CountAsync(string tenant, LogFilter filter, long fromNs, long toNs, CancellationToken ct);
 }
 
 /// <summary>Builds the WHERE clause for a <see cref="LogFilter"/> with server-side parameters only.</summary>
@@ -190,6 +192,14 @@ public sealed class ClickHouseLogStore(ClickHouseClient client) : ILogStore
         }
         var ts = Enumerable.Range(0, points).Select(i => startS + (i * stepS)).ToList();
         return new LogHistogram(ts, (int)stepS, counts, total);
+    }
+
+    public async Task<long> CountAsync(string tenant, LogFilter filter, long fromNs, long toNs, CancellationToken ct)
+    {
+        var p = new Dictionary<string, string>(StringComparer.Ordinal);
+        var where = LogSql.Where(tenant, filter, fromNs, toNs, p);
+        var rows = await client.QueryRowsAsync($"SELECT count() FROM logs WHERE {where}", p, Settings, ct).ConfigureAwait(false);
+        return rows.Count == 0 ? 0 : rows[0][0].GetInt64();
     }
 
     public async Task<LogFacets> FacetsAsync(string tenant, long fromNs, long toNs, int limit, CancellationToken ct)

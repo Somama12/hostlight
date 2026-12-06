@@ -48,14 +48,15 @@ Last updated: 2026-12-06 (M5)
 4. **Docker image builds in the cloud workspace** need the workspace proxy CA
    injected locally (not committed); GitHub runners build the Dockerfile as is.
 5. **Authentication:** built in M2.1 (ADR-016, accepted 2026-12-06). Still missing:
-   API keys for automation, audit log, OIDC (M7).
+   API keys for automation, OIDC (M7). Audit log and ingest keys built in M5.
 6. **Repository visibility:** private since 2026-12-06 at the maintainer's request.
 7. **Alerting (M4):** ADR-017 accepted 2026-12-06. Private-address protection
-   for webhook targets done in M5. Still missing: repeat notifications for long-firing alerts,
+   for webhook targets and repeat notifications done in M5. Still missing:
    grouping of several alerts into one message. Back up `HOSTLIGHT_SECRET_KEY`:
    without it, stored channel secrets cannot be decrypted.
 8. **Logs (M3):** ADR-018 proposed, needs the maintainer's review. Still missing:
-   retention in the UI, JSON line parsing, log alerts, a load test on the target VM.
+   a load test on the target VM (retention in the UI, JSON line parsing and
+   log-search alerts built in M5).
 
 ## M0 - Project foundation
 
@@ -158,7 +159,7 @@ All results below are from runs on 2026-12-05 in the cloud workspace (Ubuntu
   - `govulncheck` could not run in the cloud workspace (vuln.go.dev blocked);
     it runs in CI. `dotnet list package --vulnerable`: none found.
 - [ ] Load test: ingestion throughput against targets in `system-design.md` section 13
-- [ ] Ingest keys for OTel SDKs and Collectors (only agent keys exist) - moves to M2
+- [x] Ingest keys for OTel SDKs and Collectors (only agent keys exist) - built in M5
 - [ ] Histogram metric types (refused with partial success for now) - M3 per ADR-003
 - [ ] Agent packages (.deb, .rpm) and install script - M5 as planned
 - [ ] Agent tested on a second distribution and on arm64 hardware (arm64 is only cross-compiled)
@@ -233,7 +234,7 @@ All results from runs on 2026-12-05 in the cloud workspace (Ubuntu 24.04,
       measured scale (system-design.md 4.3)
 - [ ] OpenAPI document for the REST API
 - [ ] Run on an actual 2 vCPU / 4 GB VM and the 7-day stability run
-- [ ] Ingest keys for OTel SDKs and Collectors (carried over from M1)
+- [x] Ingest keys for OTel SDKs and Collectors (carried over from M1; built in M5)
 - [ ] Dashboard verified on Safari and Firefox (only Chromium tested)
 
 ## M2.1 - User accounts and sign-in
@@ -276,7 +277,7 @@ All results from runs on 2026-12-06 in the cloud workspace (Ubuntu 24.04,
       and PostgreSQL outages with the same session surviving). Idle memory:
       server 179 MiB, PostgreSQL 24 MiB, ClickHouse 108 MiB, agent 14.3 MiB.
 - [ ] API keys for scripts and automation
-- [ ] Audit log of sign-ins and user changes
+- [x] Audit log of sign-ins and user changes (M5)
 - [ ] Changing a user's role in the UI (delete and re-add for now)
 - [ ] Content-Security-Policy header
 
@@ -312,8 +313,8 @@ ADR-018 **proposed**, waiting for the maintainer's review.
       with pause and resume; link from the host page
 - [x] Viewer role can read logs; agents can only write them (ADR-016)
 - [ ] Retention settings in the UI (configuration only for now)
-- [ ] Parsing structured (JSON) log lines into attributes
-- [ ] Alerts on log queries
+- [x] Parsing structured (JSON) log lines into attributes (M5)
+- [x] Alerts on log queries (M5)
 - [ ] Load test of ingestion on the 2 vCPU / 4 GB target
 - [ ] Live tail across several server replicas (single server today)
 
@@ -371,7 +372,8 @@ runs on 2026-12-06 in the cloud workspace (Ubuntu 24.04, 4 vCPU).
       by its 10 s timeout; channels are now sent to in parallel (new
       integration test, 60 integration tests pass)
 - [x] Private-address protection for webhook targets (M5, PR #15)
-- [ ] Repeat notifications and grouping
+- [x] Repeat notifications (M5)
+- [ ] Grouping of several alerts into one message
 
 ## M5 - First release (v0.1) readiness
 
@@ -411,6 +413,32 @@ Status: in progress (2026-12-06). Benchmarks paused at the maintainer's request
       (0 missing, 0 duplicates), including ClickHouse stopped 30 s, server
       killed and PostgreSQL stopped. Not run on the 2-vCPU VM; no published
       numbers.
+- [x] API keys (ingest keys, `hlik_`) for OpenTelemetry SDKs and Collectors:
+      admin page **Administration > API keys**, `ingest-keys` CLI, write-only,
+      a sent `hostlight.agent.id` is dropped. Guide:
+      `docs/deployment/opentelemetry.md`. Tests: 4 integration, 2 web.
+      Metrics from keys are stored but not charted yet (dashboard is per agent host).
+- [x] Audit log: sign-ins and failures, sign-outs, passwords, users, API keys,
+      enrollment tokens, agents, alert rules, channels, silences (web and CLI),
+      page **Administration > Audit log**, `GET /api/v1/audit-events`, pruned
+      after `Audit:RetentionDays` (365). Tests: 2 integration (incl. no secrets
+      in entries), 2 web.
+- [x] Log retention in the UI (**Administration > Data retention**), with storage
+      used per table; saved in PostgreSQL `settings`, overrides
+      `Logs:RetentionDays`, applied on save and on start. Tests: 1 integration
+      (TTL, restart, audit), 2 web.
+- [x] JSON log lines: a body that is one JSON object becomes message
+      (`message`, `msg`, `@m`, `log`), level (`level`, `severity`, `@l`,
+      `levelname`, pino numbers) and flattened attributes (`http.status`),
+      searchable with `@field:value`. Server side, `Ingestion:ParseJsonLogs`
+      (default on). Tests: 11 unit, 1 integration.
+- [x] Repeat notifications: per rule "Notify while firing" (every 30 min to
+      every day; API 5 min to 7 days), `[STILL FIRING]` reminders, none while
+      silenced. Tests: 1 integration (interval, silence, resolve), 1 web.
+- [x] Log-search alerts: signal `log_count` counts records matching a Logs page
+      search over the window (one alert per rule, 0 when nothing matches, link
+      to the search in notifications). Tests: 1 integration (fires, resolves,
+      host scope, validation), 2 web.
 - [ ] Performance tests against targets on the 2 vCPU / 4 GB VM (paused)
 - [ ] Code of Conduct contact (maintainer)
 - [ ] ADR-018 review (maintainer)
@@ -425,7 +453,7 @@ Status: in progress (2026-12-06). Benchmarks paused at the maintainer's request
 
 ## M7 - Production hardening
 
-- [ ] OIDC SSO, finer RBAC, audit log
+- [ ] OIDC SSO, finer RBAC (audit log built in M5)
 - [ ] Rate limiting and per-tenant quotas
 - [ ] Signed release artifacts, SBOM
 - [ ] Windows agent; macOS agent
@@ -442,4 +470,4 @@ Status: in progress (2026-12-06). Benchmarks paused at the maintainer's request
 - 2026-12-06: M2.1 user accounts merged (PR #11); M4 alerting built and verified ahead of M3.
 - 2026-12-06: M3 logs built and verified: file and journald collection, search, live tail (ADR-018 proposed).
 - 2026-12-06: M5 release readiness: security fixes merged (PR #15), packages, installer, backup and
-  restore, docs; benchmark suite built, runs paused.
+  restore, docs; benchmark suite built, runs paused. API keys for OpenTelemetry SDKs and Collectors. Audit log. Log retention in the UI. JSON log parsing. Repeat notifications. Log-search alerts.

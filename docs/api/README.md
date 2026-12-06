@@ -26,6 +26,12 @@ with any value; requests without it get 403 (CSRF protection).
 | `GET /api/v1/users` | admin | All users (never password hashes). |
 | `POST /api/v1/users` | admin | `{ user_name, display_name?, password, role: "admin" \| "viewer" }`. 201, 409 if the name exists. |
 | `DELETE /api/v1/users/{id}` | admin | Deletes the user and ends their sessions. 409 for yourself or the last admin. |
+| `GET /api/v1/ingest-keys` | admin | API keys for OpenTelemetry SDKs and Collectors: `{ keys: [{ id, name, key_prefix, created_by, created_at, last_used_at, revoked_at }] }`. Never the secret. |
+| `POST /api/v1/ingest-keys` | admin | `{ name }` (1 to 128 characters). 201 with `{ key, secret }`; the `hlik_...` secret is returned only here (`Cache-Control: no-store`). 400 for a bad name or more than 100 active keys. |
+| `GET /api/v1/audit-events?limit=100&cursor=...&action=...&actor=...` | admin | Audit log, newest first: `{ events: [{ id, at, actor, actor_user_id, ip_address, action, target_type, target_id, target_name, details }], next_cursor }`. `action` is a full action (`user.created`) or an area (`user`). Actions: `auth.setup`, `auth.sign_in`, `auth.sign_in_failed`, `auth.sign_in_locked`, `auth.sign_out`, `auth.password_changed`, `user.created`, `user.deleted`, `user.password_reset`, `ingest_key.created`, `ingest_key.revoked`, `enrollment_token.created`, `agent.enrolled`, `agent.revoked`, `alert_rule.created/updated/deleted`, `channel.created/updated/deleted/tested`, `silence.created`, `silence.ended`. Actor `cli` for management commands, `agent` for enrollment. |
+| `GET /api/v1/settings/retention` | admin | `{ logs_days, logs_days_source: "ui" \| "config", logs_days_updated_at, logs_days_updated_by, metrics_days, alert_history_days, audit_days, storage: [{ table, rows, bytes_on_disk }] }`. |
+| `PUT /api/v1/settings/retention` | admin | `{ logs_days }` (1 to 365). Applies the ClickHouse TTL at once (whole days are dropped), saves it so it overrides `Logs:RetentionDays`, and records `setting.changed` in the audit log. Returns the new settings. |
+| `DELETE /api/v1/ingest-keys/{id}` | admin | Revokes the key. 204, 404 if unknown. Usage: [OpenTelemetry guide](../deployment/opentelemetry.md). |
 
 User names are case-insensitive (stored lower-case), 2 to 64 characters of
 letters, digits and `. _ @ + -`. Passwords: 12 to 128 characters, not the user
@@ -82,11 +88,11 @@ Viewers can read everything below; changes need the admin role and the
 
 | Endpoint | Who | Purpose |
 |---|---|---|
-| `GET /api/v1/alerts/signals` | viewer | What a rule can watch: `host_offline`, `cpu_utilization`, `memory_utilization`, `swap_utilization`, `disk_utilization`, `load_per_cpu`, `metric`, with unit and defaults. |
+| `GET /api/v1/alerts/signals` | viewer | What a rule can watch: `host_offline`, `cpu_utilization`, `memory_utilization`, `swap_utilization`, `disk_utilization`, `load_per_cpu`, `metric`, `log_count`, with unit and defaults. |
 | `GET /api/v1/alerts/active?host_id=` | viewer | Pending, firing and no-data alerts with value, threshold, host, labels, `silenced`; counts per state. |
 | `GET /api/v1/alerts/history?rule_id=&host_id=&cursor=&limit=` | viewer | State changes, newest first (`next_cursor` for paging; 30-day retention). |
 | `GET /api/v1/alerts/rules`, `GET /rules/{id}` | viewer | Rules with current counts, `last_evaluated_at` and `last_error`. |
-| `POST /api/v1/alerts/rules`, `PUT /rules/{id}`, `DELETE /rules/{id}` | admin | Body: `name, description?, enabled?, severity (critical\|warning\|info), signal, metric? (signal "metric"), filters? {label: value}, aggregation (avg\|max\|min\|last), window_seconds (60 to 86400), operator (above\|below), threshold, for_seconds (0 to 86400), host_ids? (empty = all), channel_ids?`. Percent thresholds are 0 to 100. 400 invalid, 409 duplicate name. |
+| `POST /api/v1/alerts/rules`, `PUT /rules/{id}`, `DELETE /rules/{id}` | admin | Body: `name, description?, enabled?, severity (critical\|warning\|info), signal, metric? (signal "metric"), query? (signal "log_count": a Logs page search, counted over the window; one alert per rule, 0 when nothing matches; host_ids at most 20), filters? {label: value}, aggregation (avg\|max\|min\|last), window_seconds (60 to 86400), operator (above\|below), threshold, for_seconds (0 to 86400), host_ids? (empty = all), channel_ids?, repeat_interval_seconds? (300 to 604800; null or 0 = notify once)`. Percent thresholds are 0 to 100. 400 invalid, 409 duplicate name. |
 | `GET /api/v1/alerts/channels` | viewer | Channels without secrets (`url_hint` shows scheme and host only), `encrypted_at_rest`, `email_configured`. |
 | `POST /api/v1/alerts/channels`, `PUT /channels/{id}`, `DELETE /channels/{id}` | admin | `name, type (email\|slack\|teams\|webhook), send_all, enabled, addresses (email), url, secret (webhook signing key)`. On PUT, omitted `url` and `secret` keep the saved values; `secret: ""` removes it. |
 | `POST /api/v1/alerts/channels/{id}/test` | admin | Sends a test message now: `{ ok, error }`. |
@@ -106,7 +112,10 @@ Webhook channels receive `POST` with `Content-Type: application/json`:
 }
 ```
 
-`status` is `firing`, `resolved` (with `resolved_at`) or `test`. With a signing
+`status` is `firing`, `resolved` (with `resolved_at`) or `test`. A reminder for
+an alert that is still firing (the rule's `repeat_interval_seconds`) is a
+`firing` message with `"repeat": true`; its title starts with `[STILL FIRING]`.
+No reminders are sent while a silence matches. With a signing
 secret, `X-Hostlight-Signature: sha256=<hex HMAC-SHA256 of the raw body>`.
 Delivery is at least once: a receiver may see a message twice after a crash.
 

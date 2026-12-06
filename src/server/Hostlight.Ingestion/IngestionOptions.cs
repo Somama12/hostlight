@@ -21,6 +21,8 @@ public sealed class IngestionOptions
     public int MaxLogRecordsPerRequest { get; set; } = 100_000;
     /// <summary>Longer log bodies are cut and marked with the attribute hostlight.truncated=true.</summary>
     public int MaxLogBodyLength { get; set; } = 64 * 1024;
+    /// <summary>Parse log bodies that are one JSON object into message, severity and attributes (JsonLogParser).</summary>
+    public bool ParseJsonLogs { get; set; } = true;
     /// <summary>Log records older than this are rejected; a week covers agent backlogs after an outage.</summary>
     public TimeSpan MaxLogAge { get; set; } = TimeSpan.FromDays(7);
 }

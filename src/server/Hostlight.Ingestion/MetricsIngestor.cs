@@ -23,11 +23,11 @@ public sealed class MetricsIngestor(IMetricWriter writer, IOptions<IngestionOpti
     {
         ArgumentNullException.ThrowIfNull(principal);
         var result = OtlpMetricsConverter.Convert(request, principal.TenantId, time.GetUtcNow(), options.Value,
-            principal.AgentId.ToString());
+            principal.AgentId?.ToString());
         if (result.Rejected > 0)
         {
             metrics.Rejected.Add(result.Rejected);
-            logger.LogDebug("Rejected {Count} points from agent {AgentId}: {Reason}", result.Rejected, principal.AgentId, result.RejectionMessage);
+            logger.LogDebug("Rejected {Count} points from {PrincipalId}: {Reason}", result.Rejected, principal.Id, result.RejectionMessage);
         }
         if (result.Samples.Count > 0)
         {

@@ -69,7 +69,7 @@ public static partial class OtlpHttpEndpoints
         if (principal is null)
         {
             http.Response.Headers.WWWAuthenticate = "Bearer";
-            return Results.Problem(statusCode: 401, title: "Unauthorized", detail: "A valid agent key is required (Authorization: Bearer ...).");
+            return Results.Problem(statusCode: 401, title: "Unauthorized", detail: "A valid agent key or ingest key is required (Authorization: Bearer ...).");
         }
         var mediaType = (http.Request.ContentType ?? "").Split(';')[0].Trim().ToLowerInvariant();
         if (mediaType is not (ProtobufType or JsonType))
@@ -110,8 +110,8 @@ public static partial class OtlpHttpEndpoints
         // Retries of the same batch carry the same token, so ClickHouse stores it once.
         var batchId = http.Request.Headers[BatchIdHeader].ToString();
         var token = BatchIdRegex().IsMatch(batchId)
-            ? $"{principal.AgentId:N}-{batchId}"
-            : $"{principal.AgentId:N}-sha256-{Convert.ToHexStringLower(SHA256.HashData(body))}";
+            ? $"{principal.Id:N}-{batchId}"
+            : $"{principal.Id:N}-sha256-{Convert.ToHexStringLower(SHA256.HashData(body))}";
 
         IngestResult result;
         try

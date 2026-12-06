@@ -41,6 +41,7 @@ services:
       Alerting__AllowedPrivateTargets: ${HOSTLIGHT_ALLOWED_PRIVATE_TARGETS:-}
       # Reverse proxies (addresses or CIDR ranges) whose X-Forwarded-For is trusted.
       Server__TrustedProxies: ${HOSTLIGHT_TRUSTED_PROXIES:-}
+      Audit__RetentionDays: ${HOSTLIGHT_AUDIT_RETENTION_DAYS:-365}
       # Email notifications: set at least SMTP_HOST and SMTP_FROM in .env.
       # SMTP_SECURITY: auto (STARTTLS when offered, TLS on 465), starttls, tls or none.
       Smtp__Host: ${SMTP_HOST:-}

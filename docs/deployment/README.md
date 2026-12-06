@@ -1,6 +1,7 @@
 # Deployment
 
 > Start with the [install guide](install.md) and [backup and restore](backup-restore.md).
+> To send data from OpenTelemetry SDKs or Collectors, see [OpenTelemetry](opentelemetry.md).
 > This page is the configuration reference. There is no released image yet
 > (v0.1 is being prepared); the server is built from source.
 
@@ -32,6 +33,7 @@ start. Add channels under **Alerting > Channels** (admins). Settings in
 | `SMTP_HOST`, `SMTP_PORT` (587), `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_SECURITY` (`auto`, `starttls`, `tls`, `none`) | Email notifications. `SMTP_HOST` and `SMTP_FROM` are required for email channels. |
 | `HOSTLIGHT_ALERT_INTERVAL` | Seconds between evaluations (default 30). |
 | `HOSTLIGHT_ALLOWED_PRIVATE_TARGETS` | Internal addresses Slack, Teams and webhook channels may post to: CIDR ranges, addresses or host names, comma-separated. Empty (default): public addresses only. |
+| `HOSTLIGHT_AUDIT_RETENTION_DAYS` | Days to keep audit log entries (default 365; 0 keeps them forever). |
 | `HOSTLIGHT_TRUSTED_PROXIES` | Reverse proxies whose `X-Forwarded-For` is trusted (addresses or CIDR ranges). |
 
 Slack: create an incoming webhook for a channel and paste its URL. Microsoft

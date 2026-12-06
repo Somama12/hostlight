@@ -20,6 +20,10 @@ import type {
   TimeseriesResponse,
   User,
   UserListResponse,
+  IngestKeyListResponse,
+  AuditEventsResponse,
+  RetentionSettings,
+  CreatedIngestKey,
 } from './types';
 
 /**
@@ -115,6 +119,27 @@ export const api = {
   },
   deleteUser(id: string) {
     return request<void>(`/api/v1/users/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  },
+  retention(signal?: AbortSignal) {
+    return getJson<RetentionSettings>('/api/v1/settings/retention', signal);
+  },
+  setRetention(body: { logs_days: number }) {
+    return request<RetentionSettings>('/api/v1/settings/retention', { method: 'PUT', body });
+  },
+  auditEvents(params: { cursor?: string | null; action?: string; limit?: number }, signal?: AbortSignal) {
+    const q = new URLSearchParams({ limit: String(params.limit ?? 100) });
+    if (params.cursor) q.set('cursor', params.cursor);
+    if (params.action) q.set('action', params.action);
+    return getJson<AuditEventsResponse>(`/api/v1/audit-events?${q}`, signal);
+  },
+  ingestKeys(signal?: AbortSignal) {
+    return getJson<IngestKeyListResponse>('/api/v1/ingest-keys', signal);
+  },
+  createIngestKey(name: string) {
+    return request<CreatedIngestKey>('/api/v1/ingest-keys', { method: 'POST', body: { name } });
+  },
+  revokeIngestKey(id: string) {
+    return request<void>(`/api/v1/ingest-keys/${encodeURIComponent(id)}`, { method: 'DELETE' });
   },
   hosts(cursor?: string | null, limit = 100, signal?: AbortSignal) {
     const q = new URLSearchParams({ limit: String(limit) });

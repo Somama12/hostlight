@@ -1,6 +1,6 @@
 import { useIsFetching, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, Outlet, useMatchRoute, useNavigate, useRouter, useSearch, type ErrorComponentProps } from '@tanstack/react-router';
-import { Activity, Bell, BellOff, ChevronRight, Clock, ListChecks, LogOut, RefreshCw, ScrollText, Send, Server, UserRound, Users } from 'lucide-react';
+import { Activity, Bell, BellOff, ChevronRight, Clock, Database, FileClock, KeyRound, ListChecks, LogOut, RefreshCw, ScrollText, Send, Server, UserRound, Users } from 'lucide-react';
 import { useState } from 'react';
 import { DEFAULT_RANGE, DEFAULT_REFRESH, REFRESH_INTERVALS, TIME_RANGES, isRefreshInterval, type TimeRange } from '../lib/time';
 import { forgetSession, isAdmin, sessionQuery } from '../lib/session';
@@ -57,6 +57,18 @@ export function Shell() {
                 <Users size={20} aria-hidden />
                 <span>Users</span>
               </Link>
+              <Link to="/settings/api-keys" className="nav-item" activeProps={{ className: 'nav-item active' }} title="API keys">
+                <KeyRound size={20} aria-hidden />
+                <span>API keys</span>
+              </Link>
+              <Link to="/settings/audit" className="nav-item" activeProps={{ className: 'nav-item active' }} title="Audit log">
+                <FileClock size={20} aria-hidden />
+                <span>Audit log</span>
+              </Link>
+              <Link to="/settings/retention" className="nav-item" activeProps={{ className: 'nav-item active' }} title="Data retention">
+                <Database size={20} aria-hidden />
+                <span>Data retention</span>
+              </Link>
             </>
           )}
         </nav>
@@ -77,6 +89,12 @@ function TopBar() {
     ? 'Logs'
     : matchRoute({ to: '/users' })
     ? 'Users'
+    : matchRoute({ to: '/settings/api-keys' })
+    ? 'API keys'
+    : matchRoute({ to: '/settings/audit' })
+    ? 'Audit log'
+    : matchRoute({ to: '/settings/retention' })
+    ? 'Data retention'
     : matchRoute({ to: '/account' })
       ? 'Account'
       : matchRoute({ to: '/alerts/rules', fuzzy: true })

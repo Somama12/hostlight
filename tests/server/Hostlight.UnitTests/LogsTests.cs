@@ -254,6 +254,85 @@ public class OtlpLogsConverterTests
         Assert.Equal("ERROR", row.SeverityText);
     }
 
+    private static LogRecord Line(string body, SeverityNumber sev = SeverityNumber.Unspecified, string? file = "/var/log/app.log")
+    {
+        var rec = new LogRecord { TimeUnixNano = Ns(Now), Body = new AnyValue { StringValue = body }, SeverityNumber = sev };
+        if (file is not null)
+        {
+            rec.Attributes.Add(new KeyValue { Key = "log.file.path", Value = new AnyValue { StringValue = file } });
+        }
+        return rec;
+    }
+
+    [Fact]
+    public void Json_lines_become_message_severity_and_attributes()
+    {
+        const string body = """{"time":"2026-12-06T06:00:00Z","level":"warn","msg":"slow request","http":{"status":503,"path":"/api"},"user_id":42,"ok":false,"tags":["a","b"],"none":null}""";
+        // The agent guessed INFO from the text; the line's own level wins.
+        var row = Assert.Single(OtlpLogsConverter.Convert(Req(Line(body, SeverityNumber.Info)), Agent, "tok", Now, new IngestionOptions()).Rows);
+        Assert.Equal("slow request", row.Body);
+        Assert.Equal(LogSeverity.Warn, row.SeverityNumber);
+        Assert.Equal("WARN", row.SeverityText);
+        var a = row.Attributes.ToDictionary();
+        Assert.Equal("503", a["http.status"]);
+        Assert.Equal("/api", a["http.path"]);
+        Assert.Equal("42", a["user_id"]);
+        Assert.Equal("false", a["ok"]);
+        Assert.Equal("[\"a\",\"b\"]", a["tags"]);
+        Assert.Equal("2026-12-06T06:00:00Z", a["time"]);
+        Assert.False(a.ContainsKey("none"));
+        Assert.False(a.ContainsKey("msg"));
+        Assert.False(a.ContainsKey("level"));
+        Assert.Equal("/var/log/app.log", a["log.file.path"]);
+    }
+
+    [Theory]
+    [InlineData("""{"level":50,"msg":"pino error"}""", "pino error", 17, "ERROR")]
+    [InlineData("""{"@t":"2026-12-06T06:00:00Z","@m":"serilog","@l":"Warning"}""", "serilog", 13, "WARNING")]
+    [InlineData("""{"levelname":"ERROR","message":"python"}""", "python", 17, "ERROR")]
+    [InlineData("""{"event":"no message key"}""", """{"event":"no message key"}""", 0, "")]
+    public void Common_json_logger_formats(string body, string message, int severity, string severityText)
+    {
+        var row = Assert.Single(OtlpLogsConverter.Convert(Req(Line(body)), Agent, "tok", Now, new IngestionOptions()).Rows);
+        Assert.Equal(message, row.Body);
+        Assert.Equal(severity, row.SeverityNumber);
+        Assert.Equal(severityText, row.SeverityText);
+    }
+
+    [Theory]
+    [InlineData("plain text {not json}")]
+    [InlineData("{\"broken\": ")]
+    [InlineData("[1,2,3]")]
+    [InlineData("{oops}")]
+    public void Non_json_lines_are_left_alone(string body)
+    {
+        var row = Assert.Single(OtlpLogsConverter.Convert(Req(Line(body)), Agent, "tok", Now, new IngestionOptions()).Rows);
+        Assert.Equal(body, row.Body);
+        Assert.Equal(["log.file.path"], row.Attributes.Select(a => a.Key));
+    }
+
+    [Fact]
+    public void Record_attributes_and_sdk_severity_win_and_parsing_can_be_turned_off()
+    {
+        var rec = Line("""{"msg":"m","service":"from-line","level":"debug"}""", SeverityNumber.Error, file: null);
+        rec.Attributes.Add(new KeyValue { Key = "service", Value = new AnyValue { StringValue = "from-sdk" } });
+        var row = Assert.Single(OtlpLogsConverter.Convert(Req(rec), Agent, "tok", Now, new IngestionOptions()).Rows);
+        Assert.Equal("from-sdk", row.Attributes.Single(a => a.Key == "service").Value);
+        Assert.Equal(LogSeverity.Error, row.SeverityNumber);
+
+        var off = Assert.Single(OtlpLogsConverter.Convert(Req(Line("""{"msg":"m"}""")), Agent, "tok", Now, new IngestionOptions { ParseJsonLogs = false }).Rows);
+        Assert.Equal("""{"msg":"m"}""", off.Body);
+    }
+
+    [Fact]
+    public void Json_fields_respect_the_attribute_limit()
+    {
+        var body = "{" + string.Join(",", Enumerable.Range(0, 100).Select(i => $"\"f{i}\":{i}")) + "}";
+        var row = Assert.Single(OtlpLogsConverter.Convert(Req(Line(body)), Agent, "tok", Now, new IngestionOptions()).Rows);
+        Assert.Equal(new IngestionOptions().MaxLabelsPerSeries + 1, row.Attributes.Count); // + hostlight.truncated
+        Assert.Contains(new KeyValuePair<string, string>("hostlight.truncated", "true"), row.Attributes);
+    }
+
     [Fact]
     public void Record_ids_are_deterministic_per_token_and_position()
     {

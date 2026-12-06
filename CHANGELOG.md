@@ -24,18 +24,27 @@ ingested over OpenTelemetry and sized for a single 2 vCPU / 4 GB VM.
   arm64, `SHA256SUMS`, and `install-agent.sh`, which picks the right package,
   verifies its checksum, configures the agent, enrolls it and starts it.
 - **Server** (ASP.NET Core, .NET 10): OTLP metrics and logs over HTTP
-  (protobuf and JSON, gzip) and gRPC, with per-agent keys, request limits,
+  (protobuf and JSON, gzip) and gRPC, with per-agent keys and API keys for
+  OpenTelemetry SDKs and Collectors (Administration > API keys, or the
+  `ingest-keys` CLI), request limits,
   partial success and deduplication of retried batches; ClickHouse storage with
-  15-day metric and 7-day log retention; PostgreSQL for users, agents and alerts.
+  15-day metric and 7-day log retention (log retention can be changed under
+  Administration > Data retention); PostgreSQL for users, agents and alerts.
+- **Audit log**: sign-ins (including failures), user, API key, agent and
+  alerting changes with actor, address and target, under Administration >
+  Audit log and `GET /api/v1/audit-events`; kept 365 days by default.
 - **Dashboard**: host list with status and latest values; per-host charts for
   CPU, load, memory, swap, disks, file systems and network from 15 minutes to
-  7 days; log search with filters, volume chart and live tail.
+  7 days; log search with filters, volume chart and live tail. JSON log lines
+  are parsed into message, level and searchable fields (`@http.status:502`).
 - **Accounts**: first-run administrator setup with a one-time code from the
   server log, admin and viewer roles, sign-in rate limit and account lockout,
   server-side sessions, command-line user management.
-- **Alerting**: default host alerts, rules on any host signal or gauge metric,
+- **Alerting**: default host alerts, rules on any host signal or gauge metric
+  or on the number of log records matching a search,
   notifications by email, Slack, Microsoft Teams and signed webhooks when an
-  alert fires and when it resolves, silences, 30 days of history; channel
+  alert fires and when it resolves, optional reminders while it keeps firing,
+  silences, 30 days of history; channel
   settings encrypted with `HOSTLIGHT_SECRET_KEY`.
 - **Operations**: `scripts/backup.sh` and `scripts/restore.sh` (PostgreSQL dump,
   ClickHouse backup and the key file), tested end to end in CI; Docker Compose

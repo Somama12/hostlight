@@ -7,6 +7,7 @@ public sealed class HostlightDbContext(DbContextOptions<HostlightDbContext> opti
 {
     public DbSet<EnrollmentToken> EnrollmentTokens => Set<EnrollmentToken>();
     public DbSet<Agent> Agents => Set<Agent>();
+    public DbSet<IngestKey> IngestKeys => Set<IngestKey>();
     public DbSet<User> Users => Set<User>();
     public DbSet<UserSession> UserSessions => Set<UserSession>();
     public DbSet<AlertRule> AlertRules => Set<AlertRule>();
@@ -15,6 +16,8 @@ public sealed class HostlightDbContext(DbContextOptions<HostlightDbContext> opti
     public DbSet<NotificationChannel> NotificationChannels => Set<NotificationChannel>();
     public DbSet<NotificationDelivery> NotificationDeliveries => Set<NotificationDelivery>();
     public DbSet<AlertSilence> AlertSilences => Set<AlertSilence>();
+    public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
+    public DbSet<Setting> Settings => Set<Setting>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -48,6 +51,41 @@ public sealed class HostlightDbContext(DbContextOptions<HostlightDbContext> opti
             e.HasIndex(x => x.KeyHash).IsUnique();
             e.HasIndex(x => new { x.TenantId, x.MachineId }).IsUnique();
             e.HasOne<EnrollmentToken>().WithMany().HasForeignKey(x => x.EnrollmentTokenId).OnDelete(DeleteBehavior.SetNull);
+        });
+        modelBuilder.Entity<IngestKey>(e =>
+        {
+            e.ToTable("ingest_keys");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.TenantId).HasMaxLength(64);
+            e.Property(x => x.Name).HasMaxLength(128);
+            e.Property(x => x.KeyDisplayPrefix).HasMaxLength(32);
+            e.Property(x => x.CreatedBy).HasMaxLength(64);
+            e.HasIndex(x => x.KeyHash).IsUnique();
+        });
+        modelBuilder.Entity<Setting>(e =>
+        {
+            e.ToTable("settings");
+            e.HasKey(x => new { x.TenantId, x.Key });
+            e.Property(x => x.TenantId).HasMaxLength(64);
+            e.Property(x => x.Key).HasMaxLength(64);
+            e.Property(x => x.Value).HasMaxLength(1024);
+            e.Property(x => x.UpdatedBy).HasMaxLength(128);
+        });
+        modelBuilder.Entity<AuditEvent>(e =>
+        {
+            e.ToTable("audit_events");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).UseIdentityAlwaysColumn();
+            e.Property(x => x.TenantId).HasMaxLength(64);
+            e.Property(x => x.Actor).HasMaxLength(128);
+            e.Property(x => x.IpAddress).HasMaxLength(64);
+            e.Property(x => x.Action).HasMaxLength(64);
+            e.Property(x => x.TargetType).HasMaxLength(32);
+            e.Property(x => x.TargetId).HasMaxLength(64);
+            e.Property(x => x.TargetName).HasMaxLength(256);
+            e.Property(x => x.Details).HasColumnType("jsonb");
+            e.HasIndex(x => new { x.TenantId, x.Id });
+            e.HasIndex(x => x.At);
         });
         modelBuilder.Entity<User>(e =>
         {
@@ -86,6 +124,7 @@ public sealed class HostlightDbContext(DbContextOptions<HostlightDbContext> opti
             e.Property(x => x.Severity).HasMaxLength(16);
             e.Property(x => x.Signal).HasMaxLength(64);
             e.Property(x => x.Metric).HasMaxLength(255);
+            e.Property(x => x.Query).HasMaxLength(1024);
             e.Property(x => x.Filters).HasColumnType("jsonb");
             e.Property(x => x.Aggregation).HasMaxLength(8);
             e.Property(x => x.Operator).HasMaxLength(8);

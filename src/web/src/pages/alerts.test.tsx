@@ -16,6 +16,8 @@ const SIGNALS: SignalInfo[] = [
   { id: 'cpu_utilization', label: 'CPU usage', unit: 'percent', uses_window: true, description: 'CPU', default_operator: 'above', default_threshold: 90, filter_keys: [] },
   { id: 'disk_utilization', label: 'Disk usage', unit: 'percent', uses_window: true, description: '', default_operator: 'above', default_threshold: 90,
     filter_keys: ['system.filesystem.mountpoint'] },
+  { id: 'log_count', label: 'Log search', unit: 'value', uses_window: true, description: 'Log records', default_operator: 'above', default_threshold: 0,
+    filter_keys: [] },
 ];
 
 const firing: ActiveAlert = {
@@ -66,6 +68,8 @@ describe('alert helpers', () => {
       for_seconds: 600, filters: {} };
     expect(describeCondition(rule, SIGNALS[1])).toBe('CPU usage above 90 % (average over 5 min) for 10 min');
     expect(describeCondition({ ...rule, signal: 'host_offline', threshold: 300, for_seconds: 0 }, SIGNALS[0])).toBe('No data for more than 5 min');
+    expect(describeCondition({ ...rule, signal: 'log_count', query: 'level:error', threshold: 5, for_seconds: 0 }, SIGNALS[3]))
+      .toBe('More than 5 log records matching "level:error" in 5 min');
     expect(describeCondition({ ...rule, signal: 'disk_utilization', aggregation: 'last', filters: { 'system.filesystem.mountpoint': '/' } }, SIGNALS[2]))
       .toBe('Disk usage above 90 % (latest value) for 10 min, where system.filesystem.mountpoint = /');
   });
@@ -119,6 +123,29 @@ describe('alerts page', () => {
 });
 
 describe('rule editor', () => {
+  it('creates a log search rule without aggregation', async () => {
+    const calls = mockApi({
+      ...base(admin, []),
+      'GET /api/v1/alerts/channels': () => jsonResponse({ channels: [], encrypted_at_rest: true, email_configured: false }),
+      'GET /api/v1/alerts/rules': () => jsonResponse({ rules: [] }),
+      'POST /api/v1/alerts/rules': () => jsonResponse({ id: 'r8' } as Partial<AlertRule>, 201),
+    });
+    const { router } = renderAt('/alerts/rules/new');
+    const user = userEvent.setup();
+    await user.type(await screen.findByLabelText('Name'), 'API errors');
+    await user.selectOptions(screen.getByLabelText('Watch'), 'log_count');
+    expect(screen.queryByLabelText('Aggregation')).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText('Log search'), 'level:error service:api');
+    await user.clear(screen.getByLabelText('Threshold'));
+    await user.type(screen.getByLabelText('Threshold'), '10');
+    expect(screen.getByTestId('rule-preview')).toHaveTextContent('More than 10 log records matching "level:error service:api" in 5 min');
+    await user.click(screen.getByRole('button', { name: /create rule/i }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/alerts/rules'));
+    expect(JSON.parse(String(calls.find((c) => c.method === 'POST')!.init!.body))).toMatchObject({
+      name: 'API errors', signal: 'log_count', query: 'level:error service:api', threshold: 10, metric: null,
+    });
+  });
+
   it('creates a rule from the form with a live summary', async () => {
     const calls = mockApi({
       ...base(admin, []),
@@ -135,6 +162,8 @@ describe('rule editor', () => {
     await user.clear(screen.getByLabelText('Threshold (%)'));
     await user.type(screen.getByLabelText('Threshold (%)'), '85');
     await user.selectOptions(screen.getByLabelText('For'), '600');
+    await user.selectOptions(screen.getByLabelText('Notify while firing'), '14400');
+    expect(screen.getByLabelText('Notify while firing')).toHaveDisplayValue('Every 4 h');
     await user.click(await screen.findByRole('checkbox', { name: 'Pager' }));
     expect(screen.getByTestId('rule-preview')).toHaveTextContent('CPU usage above 85 % (average over 5 min) for 10 min');
     await user.click(screen.getByRole('button', { name: /create rule/i }));
@@ -142,7 +171,7 @@ describe('rule editor', () => {
     const post = calls.find((c) => c.method === 'POST')!;
     expect(JSON.parse(String(post.init!.body))).toMatchObject({
       name: 'Busy CPU', severity: 'critical', signal: 'cpu_utilization', operator: 'above', threshold: 85, aggregation: 'avg', window_seconds: 300,
-      for_seconds: 600, host_ids: [], channel_ids: ['c1'], filters: {}, enabled: true,
+      for_seconds: 600, host_ids: [], channel_ids: ['c1'], filters: {}, enabled: true, repeat_interval_seconds: 14400,
     });
   });
 });

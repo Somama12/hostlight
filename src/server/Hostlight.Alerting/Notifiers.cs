@@ -31,6 +31,8 @@ public sealed record AlertMessage
     public string? Unit { get; init; }
     public DateTimeOffset? StartedAt { get; init; }
     public DateTimeOffset? ResolvedAt { get; init; }
+    /// <summary>A reminder that a firing alert is still firing (the rule's repeat interval).</summary>
+    public bool Repeat { get; init; }
     public string? Url { get; init; }
     public DateTimeOffset SentAt { get; init; }
 }
@@ -100,7 +102,7 @@ public sealed class NotificationSender(IHttpClientFactory httpFactory, IOptions<
         ArgumentNullException.ThrowIfNull(m);
         var tag = m.Status switch
         {
-            "firing" => "FIRING",
+            "firing" => m.Repeat ? "STILL FIRING" : "FIRING",
             "resolved" => "RESOLVED",
             _ => "TEST",
         };

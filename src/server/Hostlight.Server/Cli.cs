@@ -1,6 +1,7 @@
 using System.Globalization;
 using Hostlight.ControlPlane;
 using Hostlight.ControlPlane.Identity;
+using Hostlight.Domain;
 
 namespace Hostlight.Server;
 
@@ -15,13 +16,16 @@ internal static class Cli
             hostlight-server enrollment-token create [--ttl 24h] [--max-uses N] [--description TEXT]
             hostlight-server agents list
             hostlight-server agents revoke <agent-id>
+            hostlight-server ingest-keys list
+            hostlight-server ingest-keys create <name>         Key for OpenTelemetry SDKs and Collectors (printed once)
+            hostlight-server ingest-keys revoke <key-id>
             hostlight-server users list
             hostlight-server users create <user-name> [--role admin|viewer] [--display-name TEXT]   (password on stdin)
             hostlight-server users reset-password <user-name>                                     (password on stdin)
         """;
 
     public static bool IsCommand(string[] args) =>
-        args.Length > 0 && args[0] is "migrate" or "enrollment-token" or "agents" or "users" or "help" or "--help";
+        args.Length > 0 && args[0] is "migrate" or "enrollment-token" or "agents" or "ingest-keys" or "users" or "help" or "--help";
 
     public static async Task<int> RunAsync(string[] args, IServiceProvider services, TextWriter stdout, TextWriter stderr, TextReader? stdin = null)
     {
@@ -46,7 +50,47 @@ internal static class Cli
                             return 1;
                         }
                     }
+                    await AuditAsync(services, new AuditEntry(AuditActions.AgentRevoked, "agent", id)).ConfigureAwait(false);
                     await stdout.WriteLineAsync($"Agent {id} revoked. Its key stops working within {AgentAuthenticator.ValidTtl.TotalSeconds:0} s.").ConfigureAwait(false);
+                    return 0;
+                case ["ingest-keys", "list"]:
+                    await using (var scope = services.CreateAsyncScope())
+                    {
+                        var keys = await scope.ServiceProvider.GetRequiredService<IngestKeyService>().ListAsync().ConfigureAwait(false);
+                        await stdout.WriteLineAsync($"{"KEY ID",-36}  {"NAME",-32}  {"PREFIX",-12}  {"LAST USED (UTC)",-20}  STATUS").ConfigureAwait(false);
+                        foreach (var k in keys)
+                        {
+                            var used = k.LastUsedAt?.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) ?? "never";
+                            await stdout.WriteLineAsync($"{k.Id,-36}  {Trim(k.Name, 32),-32}  {k.KeyPrefix,-12}  {used,-20}  {(k.RevokedAt is null ? "active" : "revoked")}").ConfigureAwait(false);
+                        }
+                    }
+                    return 0;
+                case ["ingest-keys", "create", var keyName]:
+                    await using (var scope = services.CreateAsyncScope())
+                    {
+                        var (created, problem) = await scope.ServiceProvider.GetRequiredService<IngestKeyService>().CreateAsync(keyName, "cli").ConfigureAwait(false);
+                        if (created is null)
+                        {
+                            await stderr.WriteLineAsync(problem).ConfigureAwait(false);
+                            return 2;
+                        }
+                        await AuditAsync(services, IngestKeyEndpoints.KeyCreated(created.Key)).ConfigureAwait(false);
+                        await stdout.WriteLineAsync($"Ingest key {created.Key.Id} created. Send it as 'Authorization: Bearer <key>'. It is shown only once.").ConfigureAwait(false);
+                        await stdout.WriteLineAsync(created.Secret).ConfigureAwait(false);
+                    }
+                    return 0;
+                case ["ingest-keys", "revoke", var keyId]:
+                    await using (var scope = services.CreateAsyncScope())
+                    {
+                        if (!Guid.TryParse(keyId, out var guid)
+                            || await scope.ServiceProvider.GetRequiredService<IngestKeyService>().RevokeAsync(guid).ConfigureAwait(false) is not { } revoked)
+                        {
+                            await stderr.WriteLineAsync($"No ingest key with id {keyId}.").ConfigureAwait(false);
+                            return 1;
+                        }
+                        await AuditAsync(services, IngestKeyEndpoints.KeyRevoked(revoked)).ConfigureAwait(false);
+                    }
+                    await stdout.WriteLineAsync($"Ingest key {keyId} revoked. Other servers stop accepting it within {AgentAuthenticator.ValidTtl.TotalSeconds:0} s.").ConfigureAwait(false);
                     return 0;
                 case ["users", "list"]:
                     return await ListUsersAsync(services, stdout).ConfigureAwait(false);
@@ -86,6 +130,12 @@ internal static class Cli
         await using var scope = services.CreateAsyncScope();
         var (token, entity) = await scope.ServiceProvider.GetRequiredService<AgentService>()
             .CreateEnrollmentTokenAsync(ttl, maxUses, description).ConfigureAwait(false);
+        await AuditAsync(services, new AuditEntry(AuditActions.EnrollmentTokenCreated, "enrollment_token", entity.Id.ToString(), description,
+            new Dictionary<string, string>
+            {
+                ["expires_at"] = entity.ExpiresAt.ToString("O", CultureInfo.InvariantCulture),
+                ["max_uses"] = maxUses?.ToString(CultureInfo.InvariantCulture) ?? "unlimited",
+            })).ConfigureAwait(false);
         await stdout.WriteLineAsync(token).ConfigureAwait(false);
         await Console.Error.WriteLineAsync(string.Create(CultureInfo.InvariantCulture,
             $"Enrollment token created. Expires {entity.ExpiresAt:u}; max uses: {(maxUses?.ToString(CultureInfo.InvariantCulture) ?? "unlimited")}. It is shown only once.")).ConfigureAwait(false);
@@ -139,6 +189,7 @@ internal static class Cli
         switch (await scope.ServiceProvider.GetRequiredService<UserService>().CreateUserAsync(name, displayName, password, role).ConfigureAwait(false))
         {
             case UserChangeResult.Success s:
+                await AuditAsync(services, IdentityEndpoints.UserCreated(s.User)).ConfigureAwait(false);
                 await stdout.WriteLineAsync($"User {s.User.UserName} created with role {s.User.Role}.").ConfigureAwait(false);
                 return 0;
             case UserChangeResult.Invalid r:
@@ -159,6 +210,7 @@ internal static class Cli
         switch (await scope.ServiceProvider.GetRequiredService<UserService>().ResetPasswordAsync(name, password).ConfigureAwait(false))
         {
             case UserChangeResult.Success s:
+                await AuditAsync(services, new AuditEntry(AuditActions.PasswordReset, "user", s.User.Id.ToString(), s.User.UserName)).ConfigureAwait(false);
                 await stdout.WriteLineAsync($"Password reset for {s.User.UserName}; lockout cleared and all of their sessions ended.").ConfigureAwait(false);
                 return 0;
             case UserChangeResult.Invalid r:
@@ -180,6 +232,9 @@ internal static class Cli
         var line = await stdin.ReadLineAsync().ConfigureAwait(false);
         return line ?? throw new ArgumentException("Give the password on standard input, e.g. printf '%s\\n' \"$PASSWORD\" | hostlight-server users create alice");
     }
+
+    private static Task AuditAsync(IServiceProvider services, AuditEntry entry) =>
+        services.GetRequiredService<IAuditLog>().RecordAsync(entry with { Actor = AuditActions.CliActor });
 
     private static string Trim(string s, int n) => s.Length <= n ? s : s[..(n - 1)] + "…";
 

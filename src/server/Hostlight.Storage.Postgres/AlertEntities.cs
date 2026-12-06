@@ -14,6 +14,8 @@ public sealed class AlertRule
     public required string Signal { get; set; }
     /// <summary>Metric name, only for the custom <c>metric</c> signal.</summary>
     public string? Metric { get; set; }
+    /// <summary>Log search (Logs page syntax), only for the <c>log_count</c> signal.</summary>
+    public string? Query { get; set; }
     /// <summary>Label equality filters as a JSON object (custom metric, disk mount point).</summary>
     public string Filters { get; set; } = "{}";
     /// <summary>avg, max, min or last over the window.</summary>
@@ -28,6 +30,8 @@ public sealed class AlertRule
     public List<Guid> HostIds { get; set; } = [];
     /// <summary>Channels notified in addition to channels that receive every alert.</summary>
     public List<Guid> ChannelIds { get; set; } = [];
+    /// <summary>Send the firing notification again this often while the alert keeps firing; null means once.</summary>
+    public int? RepeatIntervalSeconds { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
     public DateTimeOffset? LastEvaluatedAt { get; set; }
@@ -59,6 +63,8 @@ public sealed class AlertInstance
     public DateTimeOffset LastEvaluatedAt { get; set; }
     /// <summary>firing when a firing notification went out; resolved notifications follow only then.</summary>
     public string? LastNotifiedState { get; set; }
+    /// <summary>When the last firing notification (first or repeated) was queued.</summary>
+    public DateTimeOffset? LastNotifiedAt { get; set; }
 }
 
 /// <summary>A state change of an alert instance (history). Rule name and severity are copied so history survives rule edits.</summary>
