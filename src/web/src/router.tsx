@@ -10,6 +10,8 @@ import { SilencesPage } from './pages/SilencesPage';
 import { LoginPage, SetupPage } from './pages/AuthPages';
 import { HostDetailPage } from './pages/HostDetailPage';
 import { HostsPage } from './pages/HostsPage';
+import { LogsPage } from './pages/LogsPage';
+import { isLogLevel, type LogSearch } from './lib/logs';
 import { UsersPage } from './pages/UsersPage';
 import { forgetSession, isAdmin, safeRedirect, sessionQuery } from './lib/session';
 import { isRefreshInterval, isTimeRange, type RefreshInterval, type TimeRange } from './lib/time';
@@ -93,6 +95,21 @@ export const hostRoute = createRoute({
   component: HostDetailPage,
 });
 
+export const logsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/logs',
+  validateSearch: (search: Record<string, unknown>): LogSearch => ({
+    q: typeof search.q === 'string' && search.q ? search.q : undefined,
+    range: isTimeRange(search.range) ? search.range : undefined,
+    level: isLogLevel(search.level) ? search.level : undefined,
+    host: typeof search.host === 'string' && search.host ? search.host : undefined,
+    service: typeof search.service === 'string' && search.service ? search.service : undefined,
+    source: typeof search.source === 'string' && search.source ? search.source : undefined,
+    live: search.live === true || search.live === 'true' ? true : undefined,
+  }),
+  component: LogsPage,
+});
+
 export const usersRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/users',
@@ -152,6 +169,7 @@ const routeTree = rootRoute.addChildren([
     indexRoute,
     hostsRoute,
     hostRoute,
+    logsRoute,
     alertsRoute,
     rulesRoute,
     ruleRoute,

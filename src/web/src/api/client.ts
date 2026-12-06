@@ -9,6 +9,9 @@ import type {
   Delivery,
   HostDetailResponse,
   HostListResponse,
+  LogFacetsResponse,
+  LogHistogramResponse,
+  LogSearchResponse,
   ProblemDetails,
   Role,
   SessionResponse,
@@ -180,6 +183,15 @@ export const api = {
   },
   createSilence(body: { rule_id?: string | null; host_id?: string | null; duration_minutes: number; comment: string }) {
     return request<Silence>('/api/v1/alerts/silences', { method: 'POST', body });
+  },
+  logs(params: URLSearchParams, signal?: AbortSignal) {
+    return getJson<LogSearchResponse>(`/api/v1/logs?${params}`, signal);
+  },
+  logHistogram(params: URLSearchParams, signal?: AbortSignal) {
+    return getJson<LogHistogramResponse>(`/api/v1/logs/histogram?${params}`, signal);
+  },
+  logFacets(range: string, signal?: AbortSignal) {
+    return getJson<LogFacetsResponse>(`/api/v1/logs/facets?range=${encodeURIComponent(range)}`, signal);
   },
   endSilence(id: string) {
     return request<void>(`/api/v1/alerts/silences/${encodeURIComponent(id)}`, { method: 'DELETE' });

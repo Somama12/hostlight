@@ -1,6 +1,6 @@
 import { useIsFetching, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, Outlet, useMatchRoute, useNavigate, useRouter, useSearch, type ErrorComponentProps } from '@tanstack/react-router';
-import { Activity, Bell, BellOff, ChevronRight, Clock, ListChecks, LogOut, RefreshCw, Send, Server, UserRound, Users } from 'lucide-react';
+import { Activity, Bell, BellOff, ChevronRight, Clock, ListChecks, LogOut, RefreshCw, ScrollText, Send, Server, UserRound, Users } from 'lucide-react';
 import { useState } from 'react';
 import { DEFAULT_RANGE, DEFAULT_REFRESH, REFRESH_INTERVALS, TIME_RANGES, isRefreshInterval, type TimeRange } from '../lib/time';
 import { forgetSession, isAdmin, sessionQuery } from '../lib/session';
@@ -24,6 +24,11 @@ export function Shell() {
           <Link to="/hosts" className="nav-item" activeProps={{ className: 'nav-item active' }} title="Hosts">
             <Server size={20} aria-hidden />
             <span>Hosts</span>
+          </Link>
+          <div className="nav-group-title nav-group-gap">Logs</div>
+          <Link to="/logs" className="nav-item" activeProps={{ className: 'nav-item active' }} title="Logs">
+            <ScrollText size={20} aria-hidden />
+            <span>Log search</span>
           </Link>
           <div className="nav-group-title nav-group-gap">Alerting</div>
           <Link to="/alerts" className="nav-item" activeOptions={{ exact: true, includeSearch: false }} activeProps={{ className: 'nav-item active' }} title="Alerts">
@@ -68,7 +73,9 @@ export function Shell() {
 function TopBar() {
   const matchRoute = useMatchRoute();
   const hostMatch = matchRoute({ to: '/hosts/$hostId' });
-  const page = matchRoute({ to: '/users' })
+  const page = matchRoute({ to: '/logs' })
+    ? 'Logs'
+    : matchRoute({ to: '/users' })
     ? 'Users'
     : matchRoute({ to: '/account' })
       ? 'Account'
