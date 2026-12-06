@@ -212,6 +212,8 @@ export interface AlertRule {
   channel_ids: string[];
   /** Firing notification repeated this often while the alert keeps firing; null sends it once. */
   repeat_interval_seconds: number | null;
+  /** Log search counted by the log_count signal. */
+  query: string | null;
   unit: SignalUnit;
   created_at: string;
   updated_at: string;
@@ -225,7 +227,7 @@ export interface AlertRule {
 export type AlertRuleInput = Pick<
   AlertRule,
   'name' | 'severity' | 'signal' | 'aggregation' | 'window_seconds' | 'operator' | 'threshold' | 'for_seconds' | 'host_ids' | 'channel_ids' | 'filters'
-> & { description?: string | null; enabled?: boolean; metric?: string | null; repeat_interval_seconds?: number | null };
+> & { description?: string | null; enabled?: boolean; metric?: string | null; repeat_interval_seconds?: number | null; query?: string | null };
 
 export interface ActiveAlert {
   id: string;

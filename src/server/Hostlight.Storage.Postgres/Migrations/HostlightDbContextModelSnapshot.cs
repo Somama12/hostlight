@@ -379,6 +379,11 @@ namespace Hostlight.Storage.Postgres.Migrations
                         .HasColumnType("character varying(8)")
                         .HasColumnName("operator");
 
+                    b.Property<string>("Query")
+                        .HasMaxLength(1024)
+                        .HasColumnType("character varying(1024)")
+                        .HasColumnName("query");
+
                     b.Property<int?>("RepeatIntervalSeconds")
                         .HasColumnType("integer")
                         .HasColumnName("repeat_interval_seconds");

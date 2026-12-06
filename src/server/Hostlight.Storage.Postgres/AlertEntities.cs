@@ -14,6 +14,8 @@ public sealed class AlertRule
     public required string Signal { get; set; }
     /// <summary>Metric name, only for the custom <c>metric</c> signal.</summary>
     public string? Metric { get; set; }
+    /// <summary>Log search (Logs page syntax), only for the <c>log_count</c> signal.</summary>
+    public string? Query { get; set; }
     /// <summary>Label equality filters as a JSON object (custom metric, disk mount point).</summary>
     public string Filters { get; set; } = "{}";
     /// <summary>avg, max, min or last over the window.</summary>

@@ -124,6 +124,7 @@ public sealed class HostlightDbContext(DbContextOptions<HostlightDbContext> opti
             e.Property(x => x.Severity).HasMaxLength(16);
             e.Property(x => x.Signal).HasMaxLength(64);
             e.Property(x => x.Metric).HasMaxLength(255);
+            e.Property(x => x.Query).HasMaxLength(1024);
             e.Property(x => x.Filters).HasColumnType("jsonb");
             e.Property(x => x.Aggregation).HasMaxLength(8);
             e.Property(x => x.Operator).HasMaxLength(8);

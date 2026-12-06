@@ -88,11 +88,11 @@ Viewers can read everything below; changes need the admin role and the
 
 | Endpoint | Who | Purpose |
 |---|---|---|
-| `GET /api/v1/alerts/signals` | viewer | What a rule can watch: `host_offline`, `cpu_utilization`, `memory_utilization`, `swap_utilization`, `disk_utilization`, `load_per_cpu`, `metric`, with unit and defaults. |
+| `GET /api/v1/alerts/signals` | viewer | What a rule can watch: `host_offline`, `cpu_utilization`, `memory_utilization`, `swap_utilization`, `disk_utilization`, `load_per_cpu`, `metric`, `log_count`, with unit and defaults. |
 | `GET /api/v1/alerts/active?host_id=` | viewer | Pending, firing and no-data alerts with value, threshold, host, labels, `silenced`; counts per state. |
 | `GET /api/v1/alerts/history?rule_id=&host_id=&cursor=&limit=` | viewer | State changes, newest first (`next_cursor` for paging; 30-day retention). |
 | `GET /api/v1/alerts/rules`, `GET /rules/{id}` | viewer | Rules with current counts, `last_evaluated_at` and `last_error`. |
-| `POST /api/v1/alerts/rules`, `PUT /rules/{id}`, `DELETE /rules/{id}` | admin | Body: `name, description?, enabled?, severity (critical\|warning\|info), signal, metric? (signal "metric"), filters? {label: value}, aggregation (avg\|max\|min\|last), window_seconds (60 to 86400), operator (above\|below), threshold, for_seconds (0 to 86400), host_ids? (empty = all), channel_ids?, repeat_interval_seconds? (300 to 604800; null or 0 = notify once)`. Percent thresholds are 0 to 100. 400 invalid, 409 duplicate name. |
+| `POST /api/v1/alerts/rules`, `PUT /rules/{id}`, `DELETE /rules/{id}` | admin | Body: `name, description?, enabled?, severity (critical\|warning\|info), signal, metric? (signal "metric"), query? (signal "log_count": a Logs page search, counted over the window; one alert per rule, 0 when nothing matches; host_ids at most 20), filters? {label: value}, aggregation (avg\|max\|min\|last), window_seconds (60 to 86400), operator (above\|below), threshold, for_seconds (0 to 86400), host_ids? (empty = all), channel_ids?, repeat_interval_seconds? (300 to 604800; null or 0 = notify once)`. Percent thresholds are 0 to 100. 400 invalid, 409 duplicate name. |
 | `GET /api/v1/alerts/channels` | viewer | Channels without secrets (`url_hint` shows scheme and host only), `encrypted_at_rest`, `email_configured`. |
 | `POST /api/v1/alerts/channels`, `PUT /channels/{id}`, `DELETE /channels/{id}` | admin | `name, type (email\|slack\|teams\|webhook), send_all, enabled, addresses (email), url, secret (webhook signing key)`. On PUT, omitted `url` and `secret` keep the saved values; `secret: ""` removes it. |
 | `POST /api/v1/alerts/channels/{id}/test` | admin | Sends a test message now: `{ ok, error }`. |

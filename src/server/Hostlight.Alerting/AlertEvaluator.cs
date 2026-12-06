@@ -97,7 +97,7 @@ public sealed class AlertEvaluator(IServiceScopeFactory scopes, TimeProvider tim
         var sp = scope.ServiceProvider;
         var db = sp.GetRequiredService<HostlightDbContext>();
         var store = sp.GetRequiredService<IMetricStore>();
-        var reader = new SignalReader(store);
+        var reader = new SignalReader(store, sp.GetService<ILogStore>());
 
         var rules = await db.AlertRules.AsNoTracking().Where(r => r.TenantId == Tenants.Default && r.Enabled).ToListAsync(ct).ConfigureAwait(false);
         var hosts = (await db.Agents.AsNoTracking().Where(a => a.TenantId == Tenants.Default && a.RevokedAt == null)
@@ -209,7 +209,8 @@ public sealed class AlertEvaluator(IServiceScopeFactory scopes, TimeProvider tim
                 current.TryGetValue(key, out var v);
                 existing.TryGetValue(key, out var row);
                 bool? breached = v is null ? null : Operators.Breached(rule.Operator, v.Value, rule.Threshold);
-                if (v is null && row is not null && (row.AgentId is { } gone && !hosts.ContainsKey(gone) || !SignalReader.InScope(rule, row.AgentId)))
+                if (v is null && row is not null && rule.Signal != Signals.LogCount
+                    && (row.AgentId is { } gone && !hosts.ContainsKey(gone) || !SignalReader.InScope(rule, row.AgentId)))
                 {
                     breached = false; // Host revoked or removed from the rule: resolve rather than wait for data.
                 }
@@ -312,6 +313,15 @@ public sealed class AlertEvaluator(IServiceScopeFactory scopes, TimeProvider tim
         return new EvaluationResult(true, snapshot.Count, changes, notifications, errors.Count);
     }
 
+    /// <summary>The Logs page time range that covers a rule window.</summary>
+    private static string LogRange(int windowSeconds) => windowSeconds switch
+    {
+        <= 900 => "15m",
+        <= 3600 => "1h",
+        <= 21600 => "6h",
+        _ => "24h",
+    };
+
     internal static AlertMessage BuildMessage(AlertRule rule, SignalInfo signal, string kind, IReadOnlyDictionary<string, string> labels, Guid? agentId,
         double? value, DateTimeOffset? startedAt, DateTimeOffset now, bool noData, string? publicUrl)
     {
@@ -324,7 +334,15 @@ public sealed class AlertEvaluator(IServiceScopeFactory scopes, TimeProvider tim
         }
         var threshold = Units.Format(signal.Unit, rule.Threshold);
         string summary;
-        if (signal.Id == Signals.HostOffline)
+        if (signal.Id == Signals.LogCount)
+        {
+            var count = Units.Format(Units.Value, value);
+            var window = Units.Duration(rule.WindowSeconds);
+            summary = kind == AlertStates.Firing
+                ? $"{count} log records match \"{rule.Query}\" in the last {window} ({rule.Operator} {threshold})"
+                : $"Log records matching \"{rule.Query}\" back to {count} in the last {window}";
+        }
+        else if (signal.Id == Signals.HostOffline)
         {
             summary = kind == AlertStates.Firing
                 ? $"No data from {host ?? "the host"} for {Units.Format(Units.Seconds, value)}"
@@ -356,7 +374,9 @@ public sealed class AlertEvaluator(IServiceScopeFactory scopes, TimeProvider tim
             Unit = signal.Unit,
             StartedAt = startedAt,
             ResolvedAt = kind == "resolved" ? now : null,
-            Url = baseUrl is null ? null : agentId is { } id ? $"{baseUrl}/hosts/{id}" : $"{baseUrl}/alerts",
+            Url = baseUrl is null ? null
+                : signal.Id == Signals.LogCount ? $"{baseUrl}/logs?q={Uri.EscapeDataString(rule.Query ?? "")}&range={LogRange(rule.WindowSeconds)}"
+                : agentId is { } id ? $"{baseUrl}/hosts/{id}" : $"{baseUrl}/alerts",
             SentAt = now,
         };
     }

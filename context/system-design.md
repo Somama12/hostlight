@@ -1010,7 +1010,11 @@ ClickHouse replication/sharding.
   `repeat_interval_seconds` re-sends the firing message (`repeat: true`,
   `[STILL FIRING]`) while the alert keeps firing, after a firing notice went
   out and not during a silence; `alert_instances.last_notified_at` tracks it.
-  No grouping or escalation yet.
+  Log-search rules (M5, signal `log_count`, column `alert_rules.query`) count
+  records matching a Logs page search over the window with one ClickHouse
+  `count()`; they have a single instance (`logs`, no host), whose value is 0
+  when nothing matches, so silence resolves the alert instead of turning into
+  no data. Host scope becomes a `host_id IN` filter. No grouping or escalation yet.
 * **Verification:** 40 unit tests (state machine, signal maths, formatting,
   payloads, encryption, backoff); 8 integration tests against real PostgreSQL
   and ClickHouse (roles and validation, pending to firing to resolved with one

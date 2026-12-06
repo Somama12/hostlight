@@ -14,6 +14,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using OpenTelemetry.Proto.Collector.Metrics.V1;
+using OpenTelemetry.Proto.Logs.V1;
 using OpenTelemetry.Proto.Metrics.V1;
 using OpenTelemetry.Proto.Resource.V1;
 
@@ -179,7 +180,7 @@ public sealed class AlertingTests(Databases db)
         Assert.Equal(["Disk almost full", "Disk full", "High CPU usage", "High memory usage", "Host not reporting"],
             rules.Select(r => r.GetProperty("name").GetString()).ToArray());
         Assert.All(rules, r => Assert.True(r.GetProperty("enabled").GetBoolean()));
-        Assert.Equal(7, (await GetAsync(viewer, "/api/v1/alerts/signals")).GetProperty("signals").GetArrayLength());
+        Assert.Equal(8, (await GetAsync(viewer, "/api/v1/alerts/signals")).GetProperty("signals").GetArrayLength());
 
         var rule = new { name = "Swap", signal = "swap_utilization", threshold = 80, window_seconds = 300, for_seconds = 60, severity = "info" };
         Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(viewer, HttpMethod.Post, "/api/v1/alerts/rules", rule)).StatusCode);
@@ -378,6 +379,75 @@ public sealed class AlertingTests(Databases db)
     }
 
     private static string WebhookTitle(AlertMessage m) => NotificationSender.Title(m);
+
+    [Fact]
+    public async Task Log_search_rule_counts_matching_records_fires_and_resolves()
+    {
+        var clock = new TestClock();
+        var sender = new RecordingSender();
+        await using var app = App(db, "logcount", clock, sender, new() { ["Alerting:PublicUrl"] = "https://hostlight.example.com" });
+        await DisableDefaultRulesAsync(app);
+        using var admin = await app.CreateSignedInClientAsync(Roles.Admin);
+        var (_, key) = await app.EnrollAsync("machine-alert-logs", "log-host");
+        var (otherId, _) = await app.EnrollAsync("machine-alert-logs-2", "other-host");
+        await CreateChannelAsync(admin, new { name = "Everything", type = "webhook", url = "https://hooks.example.com/all" });
+
+        var bad = await JsonAsync(await SendAsync(admin, HttpMethod.Post, "/api/v1/alerts/rules",
+            new { name = "Bad", signal = "log_count", query = "level:loud", threshold = 1 }), HttpStatusCode.BadRequest);
+        Assert.Contains("not valid", bad.GetProperty("detail").GetString(), StringComparison.Ordinal);
+        await JsonAsync(await SendAsync(admin, HttpMethod.Post, "/api/v1/alerts/rules",
+            new { name = "No query", signal = "log_count", threshold = 1 }), HttpStatusCode.BadRequest);
+
+        var ruleId = await CreateRuleAsync(admin, new
+        {
+            name = "Checkout errors", signal = "log_count", query = "level:error service:checkout", window_seconds = 300, threshold = 2,
+            for_seconds = 0, severity = "critical",
+        });
+        var rule = await GetAsync(admin, $"/api/v1/alerts/rules/{ruleId}");
+        Assert.Equal("level:error service:checkout", rule.GetProperty("query").GetString());
+        // Same search, but only for another host: never matches.
+        await CreateRuleAsync(admin, new
+        {
+            name = "Other host errors", signal = "log_count", query = "level:error service:checkout", window_seconds = 300, threshold = 0,
+            host_ids = new[] { otherId },
+        });
+
+        async Task SendLogsAsync(int errors, int infos)
+        {
+            var lines = Enumerable.Range(0, errors).Select(i => new LogsTests.Line($"payment failed {i}", SeverityNumber.Error, "checkout", At: clock.Now.AddSeconds(-30)))
+                .Concat(Enumerable.Range(0, infos).Select(i => new LogsTests.Line($"ok {i}", SeverityNumber.Info, "checkout", At: clock.Now.AddSeconds(-30))))
+                .Append(new LogsTests.Line("unrelated failure", SeverityNumber.Error, "search", At: clock.Now.AddSeconds(-30)));
+            using var client = app.CreateClient();
+            using var resp = await client.SendAsync(LogsTests.Post(LogsTests.Request("log-host", [.. lines]), key), Ct);
+            Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+        }
+
+        await SendLogsAsync(errors: 2, infos: 5);
+        var r1 = await EvaluateAsync(app);
+        Assert.Equal((0, 0), (r1.Changes, r1.Notifications)); // 2 is not above 2
+
+        clock.Advance(TimeSpan.FromSeconds(30));
+        await SendLogsAsync(errors: 1, infos: 0);
+        var r2 = await EvaluateAsync(app);
+        Assert.Equal((1, 1), (r2.Changes, r2.Notifications));
+        await DispatchAsync(app);
+        var firing = Assert.Single(sender.Sent).Message;
+        Assert.Equal("firing", firing.Status);
+        Assert.Equal("3 log records match \"level:error service:checkout\" in the last 5 min (above 2)", firing.Summary);
+        Assert.Equal("https://hostlight.example.com/logs?q=level%3Aerror%20service%3Acheckout&range=15m", firing.Url);
+        var active = Assert.Single((await GetAsync(admin, "/api/v1/alerts/active")).GetProperty("alerts").EnumerateArray());
+        Assert.Equal(3, active.GetProperty("value").GetDouble());
+        Assert.Equal(JsonValueKind.Null, active.GetProperty("host_id").ValueKind);
+
+        // Nothing new for longer than the window: back to 0, resolved.
+        clock.Advance(TimeSpan.FromMinutes(6));
+        var r3 = await EvaluateAsync(app);
+        Assert.Equal((1, 1), (r3.Changes, r3.Notifications));
+        await DispatchAsync(app);
+        var resolved = sender.Sent.Last().Message;
+        Assert.Equal("resolved", resolved.Status);
+        Assert.Equal("Log records matching \"level:error service:checkout\" back to 0 in the last 5 min", resolved.Summary);
+    }
 
     [Fact]
     public async Task Disk_alert_is_per_mount_point_and_goes_to_no_data_when_the_host_stops_sending()

@@ -9,12 +9,12 @@ namespace Hostlight.Alerting;
 
 public sealed record RuleInput(string? Name, string? Description, bool? Enabled, string? Severity, string? Signal, string? Metric,
     Dictionary<string, string>? Filters, string? Aggregation, int? WindowSeconds, string? Operator, double? Threshold, int? ForSeconds,
-    List<Guid>? HostIds, List<Guid>? ChannelIds, int? RepeatIntervalSeconds = null);
+    List<Guid>? HostIds, List<Guid>? ChannelIds, int? RepeatIntervalSeconds = null, string? Query = null);
 
 public sealed record RuleView(Guid Id, string Name, string? Description, bool Enabled, string Severity, string Signal, string? Metric,
     IReadOnlyDictionary<string, string> Filters, string Aggregation, int WindowSeconds, string Operator, double Threshold, int ForSeconds,
     IReadOnlyList<Guid> HostIds, IReadOnlyList<Guid> ChannelIds, string Unit, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt,
-    DateTimeOffset? LastEvaluatedAt, string? LastError, int Firing, int Pending, int NoData, int? RepeatIntervalSeconds);
+    DateTimeOffset? LastEvaluatedAt, string? LastError, int Firing, int Pending, int NoData, int? RepeatIntervalSeconds, string? Query);
 
 public sealed record ActiveAlertView(Guid Id, Guid RuleId, string RuleName, string Severity, string Signal, string Unit, string State, double? Value,
     string Operator, double Threshold, Guid? HostId, string? HostName, IReadOnlyDictionary<string, string> Labels, DateTimeOffset ActiveSince,
@@ -211,6 +211,27 @@ public sealed partial class AlertingService(HostlightDbContext db, TimeProvider 
         {
             return "Repeat notifications every 5 minutes to 7 days, or leave it off.";
         }
+        string? query = null;
+        if (signal.Id == Signals.LogCount)
+        {
+            query = input.Query?.Trim();
+            if (string.IsNullOrEmpty(query) || query.Length > 1024)
+            {
+                return "Enter the log search to count, e.g. level:error service:api (up to 1,024 characters).";
+            }
+            if (!Query.LogQueryParser.TryParse(query, new Query.LogFilter(), out _, out var queryError))
+            {
+                return $"The log search is not valid: {queryError}";
+            }
+            if (threshold < 0)
+            {
+                return "A count threshold cannot be negative.";
+            }
+            if ((input.HostIds?.Distinct().Count() ?? 0) > Query.LogFilter.MaxValuesPerField)
+            {
+                return $"A log search rule can name at most {Query.LogFilter.MaxValuesPerField} hosts; use host: in the search or leave hosts empty.";
+            }
+        }
         string? metric = null;
         if (signal.Id == Signals.Metric)
         {
@@ -269,6 +290,7 @@ public sealed partial class AlertingService(HostlightDbContext db, TimeProvider 
         rule.Severity = severity;
         rule.Signal = signal.Id;
         rule.Metric = metric;
+        rule.Query = query;
         rule.Filters = JsonSerializer.Serialize(filters);
         rule.Aggregation = agg;
         rule.WindowSeconds = window;
@@ -284,7 +306,7 @@ public sealed partial class AlertingService(HostlightDbContext db, TimeProvider 
     private static RuleView ToView(AlertRule r, int firing, int pending, int noData) =>
         new(r.Id, r.Name, r.Description, r.Enabled, r.Severity, r.Signal, r.Metric, SignalReader.ParseFilters(r.Filters), r.Aggregation, r.WindowSeconds,
             r.Operator, r.Threshold, r.ForSeconds, r.HostIds, r.ChannelIds, Signals.Find(r.Signal)?.Unit ?? Units.Value, r.CreatedAt, r.UpdatedAt,
-            r.LastEvaluatedAt, r.LastError, firing, pending, noData, r.RepeatIntervalSeconds);
+            r.LastEvaluatedAt, r.LastError, firing, pending, noData, r.RepeatIntervalSeconds, r.Query);
 
     // ---------------------------------------------------------------- alerts
 

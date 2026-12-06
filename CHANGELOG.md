@@ -40,7 +40,8 @@ ingested over OpenTelemetry and sized for a single 2 vCPU / 4 GB VM.
 - **Accounts**: first-run administrator setup with a one-time code from the
   server log, admin and viewer roles, sign-in rate limit and account lockout,
   server-side sessions, command-line user management.
-- **Alerting**: default host alerts, rules on any host signal or gauge metric,
+- **Alerting**: default host alerts, rules on any host signal or gauge metric
+  or on the number of log records matching a search,
   notifications by email, Slack, Microsoft Teams and signed webhooks when an
   alert fires and when it resolves, optional reminders while it keeps firing,
   silences, 30 days of history; channel
