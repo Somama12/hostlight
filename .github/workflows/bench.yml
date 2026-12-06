@@ -1,0 +1,82 @@
+name: Benchmarks
+
+# Runs the benchmark suite (bench/README.md) on a GitHub-hosted runner, which for
+# a private repository is a 2-vCPU Linux VM; bench/scripts/environment.sh records
+# what the machine actually is. Manual only: a full run takes about two hours.
+on:
+  workflow_dispatch:
+    inputs:
+      hosts:
+        description: Simulated hosts (60 series each, every 10 s)
+        default: "100"
+      sustain_minutes:
+        description: Sustained-load phase in minutes
+        default: "30"
+      baseline:
+        description: Baseline to compare with (path in the repository, empty to skip)
+        default: bench/baselines/v0.1.0.json
+      alternatives:
+        description: Also run Prometheus, VictoriaMetrics, Loki and VictoriaLogs
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bench
+  cancel-in-progress: false
+
+jobs:
+  bench:
+    name: Benchmarks
+    runs-on: ubuntu-24.04
+    # Hostlight and the alternatives run one after the other on the same VM, so
+    # they are compared on identical hardware.
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: src/agent/go.mod
+          cache-dependency-path: |
+            src/agent/go.sum
+            bench/loadgen/go.sum
+      - name: Show the runner
+        run: nproc && free -m && df -h /
+      - name: Hostlight
+        env:
+          BENCH_HOSTS: ${{ inputs.hosts }}
+          BENCH_SUSTAIN_MIN: ${{ inputs.sustain_minutes }}
+        run: |
+          bench/run.sh "${RUNNER_TEMP}/bench/hostlight"
+          cat "${RUNNER_TEMP}/bench/hostlight/report.md" >>"${GITHUB_STEP_SUMMARY}"
+      - name: Compare with the baseline
+        if: inputs.baseline != ''
+        env:
+          BASELINE: ${{ inputs.baseline }}
+        run: |
+          if [[ ! -f "${BASELINE}" ]]; then echo "no baseline at ${BASELINE}; skipping"; exit 0; fi
+          status=0
+          python3 bench/scripts/compare.py "${BASELINE}" "${RUNNER_TEMP}/bench/hostlight/results.json" \
+            --markdown "${RUNNER_TEMP}/compare.md" || status=$?
+          cat "${RUNNER_TEMP}/compare.md" >>"${GITHUB_STEP_SUMMARY}"
+          exit "${status}"
+      - name: Alternatives (same workloads, same VM)
+        if: (success() || failure()) && inputs.alternatives
+        env:
+          BENCH_HOSTS: ${{ inputs.hosts }}
+        run: |
+          bench/alternatives.sh "${RUNNER_TEMP}/bench/alternatives"
+          for f in "${RUNNER_TEMP}"/bench/alternatives/*/report.md; do cat "$f" >>"${GITHUB_STEP_SUMMARY}"; done
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: bench-results
+          path: |
+            ${{ runner.temp }}/bench
+            !${{ runner.temp }}/bench/*/work/loadgen
+            !${{ runner.temp }}/bench/*/work/hostlight-agent
+            !${{ runner.temp }}/bench/*/work/keys.json
+            !${{ runner.temp }}/bench/*/work/agent-state
+          retention-days: 90

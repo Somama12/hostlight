@@ -1,0 +1,62 @@
+# Changelog
+
+All notable changes to Hostlight are recorded here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html). Until 1.0, minor
+versions may contain breaking changes; they are listed under **Changed**.
+
+## [Unreleased]
+
+## [0.1.0] - not released yet
+
+First release: self-hosted host metrics, logs and alerts for small teams,
+ingested over OpenTelemetry and sized for a single 2 vCPU / 4 GB VM.
+
+### Added
+
+- **Agent** (Go, Linux, amd64 and arm64): CPU, memory, swap, load, processes,
+  file systems, disk I/O and network collectors reading `/proc` and `/sys`;
+  log collection from files (globs, rotation by rename and copy-truncate,
+  multiline) and journald; token enrollment; bounded in-memory buffer for
+  metrics and a disk spool for logs, so restarts and outages lose nothing;
+  hardened systemd unit running as the unprivileged `hostlight` user.
+- **Agent packages and installer**: `.deb`, `.rpm` and tarball for amd64 and
+  arm64, `SHA256SUMS`, and `install-agent.sh`, which picks the right package,
+  verifies its checksum, configures the agent, enrolls it and starts it.
+- **Server** (ASP.NET Core, .NET 10): OTLP metrics and logs over HTTP
+  (protobuf and JSON, gzip) and gRPC, with per-agent keys, request limits,
+  partial success and deduplication of retried batches; ClickHouse storage with
+  15-day metric and 7-day log retention; PostgreSQL for users, agents and alerts.
+- **Dashboard**: host list with status and latest values; per-host charts for
+  CPU, load, memory, swap, disks, file systems and network from 15 minutes to
+  7 days; log search with filters, volume chart and live tail.
+- **Accounts**: first-run administrator setup with a one-time code from the
+  server log, admin and viewer roles, sign-in rate limit and account lockout,
+  server-side sessions, command-line user management.
+- **Alerting**: default host alerts, rules on any host signal or gauge metric,
+  notifications by email, Slack, Microsoft Teams and signed webhooks when an
+  alert fires and when it resolves, silences, 30 days of history; channel
+  settings encrypted with `HOSTLIGHT_SECRET_KEY`.
+- **Operations**: `scripts/backup.sh` and `scripts/restore.sh` (PostgreSQL dump,
+  ClickHouse backup and the key file), tested end to end in CI; Docker Compose
+  stack with resource limits for 2 vCPU / 4 GB.
+- **Benchmarks**: an automated suite (`bench/`) for throughput, request and
+  query latency, CPU and memory, missing and duplicated data, recovery and
+  sustained load, a regression check against a stored baseline, and the same
+  workloads against Prometheus, VictoriaMetrics, Loki and VictoriaLogs.
+
+### Security
+
+- Slack, Teams and webhook notifications can only reach public addresses
+  (server-side request forgery protection), checked against the resolved address
+  on every connection; internal targets must be allowed with
+  `HOSTLIGHT_ALLOWED_PRIVATE_TARGETS`.
+- Content-Security-Policy and other hardening headers on every response.
+- `X-Forwarded-For` is trusted only from `HOSTLIGHT_TRUSTED_PROXIES`.
+
+### Known limitations
+
+See [`docs/release/v0.1-known-limitations.md`](docs/release/v0.1-known-limitations.md).
+
+[Unreleased]: https://github.com/Somama12/hostlight/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/Somama12/hostlight/releases/tag/v0.1.0

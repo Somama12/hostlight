@@ -80,6 +80,8 @@ services:
     volumes:
       - clickhouse-data:/var/lib/clickhouse
       - ./clickhouse/config.d/low-memory.xml:/etc/clickhouse-server/config.d/low-memory.xml:ro
+      - ./clickhouse/config.d/backups.xml:/etc/clickhouse-server/config.d/backups.xml:ro
+      - clickhouse-backups:/backups
       - ./clickhouse/users.d/profile.xml:/etc/clickhouse-server/users.d/profile.xml:ro
     ulimits:
       nofile:
@@ -122,4 +124,5 @@ services:
 
 volumes:
   clickhouse-data:
+  clickhouse-backups:   # staging area for scripts/backup.sh and scripts/restore.sh
   postgres-data:

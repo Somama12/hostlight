@@ -1,8 +1,8 @@
 # Deployment
 
-> Pre-alpha. Host metrics, the dashboard, sign-in and alerting work end to end,
-> but there are no released images or agent packages yet. Do not expose it to
-> the internet; see the security note in the README.
+> Start with the [install guide](install.md) and [backup and restore](backup-restore.md).
+> This page is the configuration reference. There is no released image yet
+> (v0.1 is being prepared); the server is built from source.
 
 ## Server stack (Docker Compose)
 
@@ -31,6 +31,8 @@ start. Add channels under **Alerting > Channels** (admins). Settings in
 | `HOSTLIGHT_PUBLIC_URL` | Dashboard URL used for links in notifications, e.g. `https://hostlight.example.com`. |
 | `SMTP_HOST`, `SMTP_PORT` (587), `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_SECURITY` (`auto`, `starttls`, `tls`, `none`) | Email notifications. `SMTP_HOST` and `SMTP_FROM` are required for email channels. |
 | `HOSTLIGHT_ALERT_INTERVAL` | Seconds between evaluations (default 30). |
+| `HOSTLIGHT_ALLOWED_PRIVATE_TARGETS` | Internal addresses Slack, Teams and webhook channels may post to: CIDR ranges, addresses or host names, comma-separated. Empty (default): public addresses only. |
+| `HOSTLIGHT_TRUSTED_PROXIES` | Reverse proxies whose `X-Forwarded-For` is trusted (addresses or CIDR ranges). |
 
 Slack: create an incoming webhook for a channel and paste its URL. Microsoft
 Teams: add the Workflows template "Post to a channel when a webhook request is
@@ -39,8 +41,9 @@ the Channels page to check a channel.
 
 ## Agent (Linux)
 
-Build: `cd src/agent && CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o hostlight-agent ./cmd/hostlight-agent`.
-Packages and an install script are planned (M5). Manual install:
+Use the packages and `install-agent.sh` ([install guide](install.md)). Manual
+install from a self-built binary
+(`cd src/agent && CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o hostlight-agent ./cmd/hostlight-agent`):
 
 ```bash
 sudo install -m 0755 hostlight-agent /usr/bin/hostlight-agent

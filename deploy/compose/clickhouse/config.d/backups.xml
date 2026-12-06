@@ -1,0 +1,6 @@
+<!-- scripts/backup.sh writes BACKUP ... TO File('/backups/...') into the clickhouse-backups volume. -->
+<clickhouse>
+    <backups>
+        <allowed_path>/backups/</allowed_path>
+    </backups>
+</clickhouse>

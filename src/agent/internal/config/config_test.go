@@ -58,6 +58,21 @@ func TestValidation(t *testing.T) {
 	}
 }
 
+func TestMissingTokenFileIsAllowedAfterEnrollment(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "deleted-after-enrollment")
+	c, err := Load(write(t, "server_url: https://x\nenrollment_token_file: "+missing+"\n"), noEnv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.EnrollmentToken != "" {
+		t.Errorf("token = %q", c.EnrollmentToken)
+	}
+	dir := t.TempDir()
+	if _, err := Load(write(t, "server_url: https://x\nenrollment_token_file: "+dir+"\n"), noEnv); err == nil {
+		t.Error("a token path that cannot be read (a directory) must still fail")
+	}
+}
+
 func TestTokenFile(t *testing.T) {
 	tok := filepath.Join(t.TempDir(), "token")
 	if err := os.WriteFile(tok, []byte("hlet_abc\n"), 0o600); err != nil {

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -114,11 +115,17 @@ func Load(path string, env func(string) string) (*Config, error) {
 	}
 	c.setDefaults()
 	if c.EnrollmentTokenFile != "" && c.EnrollmentToken == "" {
+		// A missing file is fine: the token is only needed until the agent has enrolled,
+		// and the installer deletes it afterwards. Without credentials the agent then
+		// reports that no token is configured.
 		b, err := os.ReadFile(c.EnrollmentTokenFile)
-		if err != nil {
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+		case err != nil:
 			return nil, fmt.Errorf("read enrollment token file: %w", err)
+		default:
+			c.EnrollmentToken = strings.TrimSpace(string(b))
 		}
-		c.EnrollmentToken = strings.TrimSpace(string(b))
 	}
 	return c, c.Validate()
 }
