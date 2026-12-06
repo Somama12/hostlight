@@ -11,8 +11,8 @@ Last updated: 2026-12-06 (M4)
 | | |
 |---|---|
 | Project stage | Building the MVP |
-| Current milestone | M4 (alerting): built and verified, pull request open; ADR-017 proposed. M3 (logs) is next |
-| Overall status | Agent to dashboard works end to end behind sign-in, with alert rules on host metrics, notifications by email, Slack, Teams and webhook, silences and alert history; ADR-013 to ADR-016 accepted, ADR-017 proposed |
+| Current milestone | M4 (alerting): merged (PR #12); ADR-017 accepted. M3 (logs) is next |
+| Overall status | Agent to dashboard works end to end behind sign-in, with alert rules on host metrics, notifications by email, Slack, Teams and webhook, silences and alert history; ADR-013 to ADR-017 accepted |
 | Code written | Go agent (`src/agent`), ASP.NET Core server (`src/server`) with Query module and user accounts, alerting module (`Hostlight.Alerting`), React dashboard (`src/web`), tests (`tests/server`, Go and web tests next to code, Playwright in `src/web/e2e`), Compose stack, server image with UI, CI |
 | Published | <https://github.com/Somama12/hostlight> (private since 2026-12-06, at the maintainer's request) |
 
@@ -50,7 +50,7 @@ Last updated: 2026-12-06 (M4)
 5. **Authentication:** built in M2.1 (ADR-016, accepted 2026-12-06). Still missing:
    API keys for automation, audit log, OIDC (M7).
 6. **Repository visibility:** private since 2026-12-06 at the maintainer's request.
-7. **Alerting (M4):** ADR-017 needs the maintainer's acceptance. Still missing:
+7. **Alerting (M4):** ADR-017 accepted 2026-12-06. Still missing:
    an allowlist or block of private addresses for webhook targets (SSRF; admins
    only can set them today), repeat notifications for long-firing alerts,
    grouping of several alerts into one message. Back up `HOSTLIGHT_SECRET_KEY`:
@@ -290,11 +290,10 @@ All results from runs on 2026-12-06 in the cloud workspace (Ubuntu 24.04,
 
 ## M4 - Alerting
 
-Status: built and verified on branch `claude/project-thread-u4plut`, pull request
-open. Built before M3 at the maintainer's choice (2026-12-06). All results from
+Status: merged to `main` (PR #12, 2026-12-06). Built before M3 at the maintainer's choice (2026-12-06). All results from
 runs on 2026-12-06 in the cloud workspace (Ubuntu 24.04, 4 vCPU).
 
-- [~] ADR-017 proposed: evaluation inside the server, one evaluator at a time
+- [x] ADR-017 accepted by the maintainer (2026-12-06): evaluation inside the server, one evaluator at a time
       through a PostgreSQL advisory lock, state and history in PostgreSQL,
       notifications through an outbox table
 - [x] Alert rule model and UI: host offline, CPU, memory, swap, disk (one alert

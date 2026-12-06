@@ -887,7 +887,7 @@ ClickHouse replication/sharding.
 
 ### ADR-017: Alerting as built: signal catalog, outbox notifications, settings encrypted with a configured key
 
-* **Status:** Proposed (2026-12-06, M4). Refines section 8, ADR-010 and parts of sections 9, 12 and 15.
+* **Status:** Accepted (2026-12-06, M4) when the maintainer asked to merge PR #12. Proposed earlier the same day. Refines section 8, ADR-010 and parts of sections 9, 12 and 15.
 * **Context:** Alerting is the first feature that writes on a schedule and talks
   to the outside world. It must stay light on the 2 vCPU / 4 GB target, never
   lose or duplicate a notification across restarts, keep working when
