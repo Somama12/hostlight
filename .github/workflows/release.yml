@@ -11,14 +11,22 @@ name: Release
 # - Run it by hand (workflow_dispatch) for a dry run: the same builds and install
 #   tests from any branch, with the image passed between jobs as a file. It pushes
 #   no image and creates no release; the artifacts are kept on the run for 14 days.
+# - Run it by hand on main with "release" ticked: the same as a tag push, for
+#   maintainers without git push access from their machine. After every check
+#   passes it creates the annotated tag v<version> on the tested commit, then the
+#   draft. (A tag created by the workflow's token does not start another run.)
 on:
   push:
     tags: ["v*.*.*"]
   workflow_dispatch:
     inputs:
       version:
-        description: Version to build and test (dry run, nothing is published)
+        description: Version to build and test
         default: "0.1.0"
+      release:
+        description: Real release from main (push the image, tag the commit, create a DRAFT release). Unticked = dry run.
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -29,7 +37,7 @@ concurrency:
 
 env:
   IMAGE: ghcr.io/somama12/hostlight-server
-  DRY_RUN: ${{ github.event_name == 'workflow_dispatch' }}
+  DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && !inputs.release }}
 
 jobs:
   tests:
@@ -73,7 +81,11 @@ jobs:
         env:
           INPUT_VERSION: ${{ inputs.version }}
         run: |
-          if [ "${DRY_RUN}" = true ]; then version="${INPUT_VERSION#v}"; else version="${GITHUB_REF_NAME#v}"; fi
+          if [ "${GITHUB_EVENT_NAME}" = workflow_dispatch ]; then version="${INPUT_VERSION#v}"; else version="${GITHUB_REF_NAME#v}"; fi
+          if [ "${GITHUB_EVENT_NAME}" = workflow_dispatch ] && [ "${DRY_RUN}" != true ]; then
+            [ "${GITHUB_REF}" = refs/heads/main ] || { echo "a release run must start from main, not ${GITHUB_REF}"; exit 1; }
+            if git ls-remote --exit-code --tags origin "refs/tags/v${version}" >/dev/null; then echo "tag v${version} already exists"; exit 1; fi
+          fi
           echo "${version}" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$' || { echo "not a version: ${version}"; exit 1; }
           grep -q "^## \[${version}\]" CHANGELOG.md || { echo "CHANGELOG.md has no section for ${version}"; exit 1; }
           for s in install-agent.sh install-server.sh; do
@@ -188,11 +200,11 @@ jobs:
   draft:
     name: Draft the GitHub release
     needs: [build, install-test]
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' || inputs.release
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
-      contents: write # create the draft release
+      contents: write # create the tag (release runs from main) and the draft release
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v7
@@ -205,6 +217,14 @@ jobs:
           VERSION: ${{ needs.build.outputs.version }}
         run: |
           (cd dist && sha256sum -c SHA256SUMS)
+          tag="v${VERSION}"
+          if [ "${GITHUB_EVENT_NAME}" = workflow_dispatch ]; then
+            # Annotated tag on the commit every job above tested.
+            obj="$(gh api "repos/${GITHUB_REPOSITORY}/git/tags" -f tag="${tag}" -f message="Hostlight ${VERSION}" \
+              -f object="${GITHUB_SHA}" -f type=commit --jq .sha)"
+            gh api "repos/${GITHUB_REPOSITORY}/git/refs" -f ref="refs/tags/${tag}" -f sha="${obj}" >/dev/null
+            echo "created tag ${tag} on ${GITHUB_SHA}"
+          fi
           {
             awk -v v="${VERSION}" '$0 ~ "^## \\[" v "\\]" {p=1; next} /^## \[/ {p=0} p' CHANGELOG.md
             echo
@@ -225,4 +245,4 @@ jobs:
             echo
             echo "Built from commit ${GITHUB_SHA} by [this workflow run](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})."
           } >notes.md
-          gh release create "${GITHUB_REF_NAME}" --draft --verify-tag --title "Hostlight ${VERSION}" --notes-file notes.md dist/*
+          gh release create "${tag}" --draft --verify-tag --title "Hostlight ${VERSION}" --notes-file notes.md dist/*
