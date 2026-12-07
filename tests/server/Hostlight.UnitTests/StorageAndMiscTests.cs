@@ -92,3 +92,15 @@ public class StorageAndMiscTests
         Assert.Equal(2 * 1024 * 1024, body.Length);
     }
 }
+
+public class BuildVersionTests
+{
+    [Theory]
+    [InlineData(null, "0.0.0-dev", null)]
+    [InlineData("0.1.0", "0.1.0", null)]
+    [InlineData("0.1.0+3f2a9c1", "0.1.0", "3f2a9c1")]
+    [InlineData("0.2.0-rc.1+abc", "0.2.0-rc.1", "abc")]
+    [InlineData("0.0.0-dev+", "0.0.0-dev", null)]
+    public void Informational_version_splits_into_version_and_commit(string? informational, string version, string? commit) =>
+        Assert.Equal((version, commit), BuildVersion.Parse(informational));
+}

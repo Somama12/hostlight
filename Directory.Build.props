@@ -9,6 +9,9 @@
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
     <InvariantGlobalization>true</InvariantGlobalization>
     <Authors>Hostlight contributors</Authors>
+    <!-- Development builds report 0.0.0-dev. Release builds pass -p:Version=X.Y.Z
+         -p:SourceRevisionId=COMMIT (see deploy/docker/server.Dockerfile). -->
+    <Version>0.0.0-dev</Version>
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
     <!-- CA1515 (make types internal) does not fit a multi-project solution with tests. -->
     <NoWarn>$(NoWarn);CA1515;CA1848;CA1873</NoWarn>

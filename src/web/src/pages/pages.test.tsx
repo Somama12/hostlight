@@ -90,10 +90,36 @@ describe('Hosts page', () => {
     expect(within(rows[2]!).getAllByText('No data').length).toBeGreaterThan(0);
   });
 
-  it('explains how to add a host when there are none', async () => {
-    mockApi({ '/api/v1/hosts?': () => jsonResponse(list([])) });
+  it('lets an admin create a one-line install command for a new host', async () => {
+    const fetch = mockApi({
+      '/api/v1/hosts?': () => jsonResponse(list([])),
+      '/api/v1/version': () => jsonResponse({ version: '0.1.0', commit: 'abc1234', release: true }),
+      '/api/v1/enrollment-tokens': () =>
+        jsonResponse({ id: 't1', token: 'hlet_testtoken', expires_at: '2030-01-01T00:00:00Z', max_uses: 1 }, 201),
+    });
     renderAt('/hosts');
-    expect(await screen.findByTestId('no-hosts')).toHaveTextContent('enrollment-token create');
+    const empty = await screen.findByTestId('no-hosts');
+    within(empty).getByRole('button', { name: /add host/i }).click();
+    (await screen.findByRole('button', { name: /create install command/i })).click();
+    const cmd = await screen.findByTestId('agent-install-command');
+    expect(cmd).toHaveTextContent('raw.githubusercontent.com/Somama12/hostlight/v0.1.0/scripts/install-agent.sh');
+    expect(cmd).toHaveTextContent(`--server ${window.location.origin} --token hlet_testtoken`);
+    const post = fetch.mock.calls.find(([u]) => String(u).startsWith('/api/v1/enrollment-tokens'));
+    expect(JSON.parse(String((post![1] as RequestInit).body))).toEqual({ ttl_hours: 24, max_uses: 1 });
+    expect(await screen.findByTestId('server-version')).toHaveTextContent('Hostlight v0.1.0');
+  });
+
+  it('tells viewers to ask an admin to add a host', async () => {
+    mockApi({
+      '/api/v1/auth/session': () => jsonResponse({ setup_required: false, user: { id: 'u2', user_name: 'bo', display_name: 'Bo', role: 'viewer' } }),
+      '/api/v1/hosts?': () => jsonResponse(list([])),
+      '/api/v1/version': () => jsonResponse({ version: '0.0.0-dev', commit: null, release: false }),
+    });
+    renderAt('/hosts');
+    const empty = await screen.findByTestId('no-hosts');
+    expect(empty).toHaveTextContent('Ask an administrator');
+    expect(within(empty).queryByRole('button', { name: /add host/i })).toBeNull();
+    expect(await screen.findByTestId('server-version')).toHaveTextContent('Hostlight 0.0.0-dev');
   });
 
   it('shows the inventory with a warning when metrics are unavailable', async () => {
