@@ -47,8 +47,8 @@ flowchart LR
 
     subgraph HG["Hostlight deployment (Docker Compose)"]
         SRV["hostlight-server<br/>ASP.NET Core<br/>API + OTLP ingest + alerting + web UI"]
-        CH[("ClickHouse<br/>metrics, logs, traces")]
-        PG[("PostgreSQL<br/>users, agents, dashboards,<br/>alert rules, alert state")]
+        CH[("ClickHouse<br/>metrics, logs<br/>(traces planned)")]
+        PG[("PostgreSQL<br/>users, sessions, agents,<br/>alert rules, alert state, audit log")]
     end
 
     A1 -- "OTLP/HTTP + TLS<br/>agent key" --> SRV
@@ -486,7 +486,7 @@ encrypted at rest), `alert_rules`, `alert_states`, `alert_events`, `audit_events
 ## 9. Authentication, authorization, multi-tenancy
 
 * **UI** (built in M2.1, ADR-016): local accounts with ASP.NET Core Identity
-  password hashing (PBKDF2-HMAC-SHA512, 100,000 iterations); opaque random
+  password hashing (PBKDF2-HMAC-SHA512, 210,000 iterations since 2026-12-07, older hashes upgraded at sign-in); opaque random
   session tokens in an HTTP-only, `SameSite=Strict` cookie (`Secure` when served
   over HTTPS or when `Auth:SecureCookie` is set), stored server-side as SHA-256
   hashes and checked on every API request; 12-hour idle and 7-day absolute
@@ -519,7 +519,7 @@ encrypted at rest), `alert_rules`, `alert_states`, `alert_events`, `audit_events
 ```mermaid
 flowchart TB
     subgraph Compose["docker compose (single host)"]
-        RP["reverse proxy (user-supplied or optional Caddy profile)<br/>TLS termination"]
+        RP["reverse proxy (user-supplied, e.g. Caddy)<br/>TLS termination"]
         S["hostlight-server<br/>:8080 http, :4317 grpc, :4318 otlp-http"]
         CH[("clickhouse<br/>volume: ch-data")]
         PG[("postgres<br/>volume: pg-data")]
@@ -529,9 +529,10 @@ flowchart TB
     S --> PG
 ```
 
-* Images: multi-stage Dockerfiles, non-root users, pinned base image digests,
-  read-only root filesystem where possible, healthchecks, resource limits set in
-  compose.
+* Images: multi-stage Dockerfile, chiseled non-root runtime image, read-only
+  root filesystem, all Linux capabilities dropped, `no-new-privileges`,
+  healthchecks, resource limits set in compose. Base images are pinned by tag,
+  not yet by digest.
 * Server runs DB migrations on startup behind a lock (Postgres advisory lock for
   EF migrations; a migration table in ClickHouse), and refuses to start if the
   schema is newer than the binary.
@@ -655,10 +656,10 @@ ClickHouse replication/sharding.
 | Failure | Behavior |
 |---|---|
 | ClickHouse down | Ingest returns 503 + `Retry-After` (5 to 15 s); agents buffer; `/readyz` returns 503. Query API (M2): host list and detail answer from the inventory with `metrics_available: false` and a warning, which the UI shows as a banner; chart queries answer 503 + `Retry-After: 10` and each panel shows the error with a retry button; both recover without a restart (e2e and integration tests). Verified 2026-12-05: ClickHouse stopped for ~50 s while an agent reported every 10 s; after restart every interval was present, no duplicates, the agent's `export.failures` counter showed 6 retried attempts. Also an integration test. |
-| PostgreSQL down | Ingest continues for cached keys up to cache TTL, then 503; host endpoints answer 503 (about 4 s in the e2e run) and the UI shows the error with a retry; session checks answer 503 with `Retry-After`, never 401, so an outage does not sign people out, and the UI shows "Could not check your session" with a retry (integration, web and e2e tests); alerting pauses (the evaluator skips its pass and writes nothing; rules show when they were last checked). |
+| PostgreSQL down | Ingest continues for every agent and API key that was used since the server started: a last-known-good copy of each key lookup (24 h) is used only while PostgreSQL is unreachable. A key not seen before the outage gets 503 + `Retry-After` (gRPC `UNAVAILABLE`), never 500, and the agent keeps the batch (it also retries 500 for up to 15 minutes). Before 2026-12-07 ingestion answered 500 once the 60 s cache expired and the agent dropped those batches (found by the independent pre-v0.1 test; integration test `PostgresOutageTests`). A global handler turns any database-unavailable error into 503 (agent heartbeats included). PostgreSQL connections time out after 5 s and EF retries wait at most 1 s, so pages explain the outage within seconds; host endpoints answer 503 (about 4 s in the e2e run) and the UI shows the error with a retry; session checks answer 503 with `Retry-After`, never 401, so an outage does not sign people out, and the UI shows "Could not check your session" with a retry (integration, web and e2e tests); alerting pauses (the evaluator skips its pass and writes nothing; rules show when they were last checked). |
 | Server restart | No telemetry lost (ack-after-write); alert state resumes from PostgreSQL; outbox resumes dispatch. |
 | Network partition agent to server | Agent buffers up to its bound, then drops oldest and reports the count. |
-| Notification target down | Retries with backoff (30 s doubling to 1 h, 10 attempts, about 4 h), then marked failed; retrying and failed notifications are listed on the Channels page with the error (integration test). |
+| Notification target down | Retries with backoff (30 s doubling to 1 h, 10 attempts, about 4 h), then marked failed. Each channel is a FIFO queue: a newer notification waits while an older one for the same channel is in backoff, so a resolved message never overtakes its firing message (integration test); retrying and failed notifications are listed on the Channels page with the error (integration test). |
 | Duplicate batches | Dedup token per batch plus a per-table dedup window (integration test and end-to-end check). |
 | Logs while ClickHouse or the network is down | The agent keeps batches in its disk spool and retries; when the spool is full it stops reading, so lines wait in the files and the journal. Search answers 503 with `Retry-After` and the Logs page shows a retry. Live tail shows only what was stored. Verified end to end: every line written during an agent restart, a rotation and a ClickHouse stop arrived exactly once. |
 

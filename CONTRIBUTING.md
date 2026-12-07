@@ -1,8 +1,9 @@
 # Contributing to Hostlight
 
-Thank you for your interest. Hostlight is in its foundation stage, so the most
-useful contributions right now are feedback on the architecture in
-[`context/system-design.md`](context/system-design.md) and well-described issues.
+Thank you for your interest. Hostlight is pre-release: the most useful
+contributions right now are well-described issues from trying it (install
+problems, wrong numbers, confusing screens), fixes with tests, and feedback on
+the design in [`context/system-design.md`](context/system-design.md).
 
 ## Before you start
 

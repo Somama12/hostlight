@@ -23,9 +23,13 @@ machine).
 ## Back up
 
 ```bash
-scripts/backup.sh                       # ./backups/hostlight-<UTC time>/
+scripts/backup.sh                       # ./backups/hostlight-<UTC time>/ (git-ignored)
 scripts/backup.sh /mnt/backup/hostlight-$(date +%F)
 ```
+
+Prefer a destination outside the repository. If you start the stack with extra
+Compose files, pass them the same way to both scripts:
+`COMPOSE_EXTRA="-f deploy/compose/my-override.yaml" scripts/backup.sh`.
 
 The server keeps running. PostgreSQL and ClickHouse are dumped one after the
 other, so a few seconds of telemetry that arrive in between can be in one and

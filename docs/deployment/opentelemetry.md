@@ -44,7 +44,7 @@ the SDK appends `/v1/metrics` and `/v1/logs`. For gRPC, use port 4317 and
 
 ```yaml
 exporters:
-  otlphttp/hostlight:
+  otlp_http/hostlight:          # Collector releases before the rename call this exporter otlphttp
     endpoint: https://hostlight.example.com
     headers:
       Authorization: "Bearer ${env:HOSTLIGHT_INGEST_KEY}"
@@ -53,10 +53,10 @@ service:
   pipelines:
     metrics:
       receivers: [otlp]
-      exporters: [otlphttp/hostlight]
+      exporters: [otlp_http/hostlight]
     logs:
       receivers: [otlp]
-      exporters: [otlphttp/hostlight]
+      exporters: [otlp_http/hostlight]
 ```
 
 ## What you get in v0.1
