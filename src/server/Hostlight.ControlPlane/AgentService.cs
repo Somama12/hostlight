@@ -16,7 +16,7 @@ public abstract record EnrollResult
     public sealed record InvalidRequest(string Detail) : EnrollResult;
 }
 
-/// <summary>Enrollment tokens, agent enrollment, heartbeats and inventory (system-design.md section 7).</summary>
+/// <summary>Enrollment tokens, agent enrollment, heartbeats and inventory.</summary>
 public sealed partial class AgentService(HostlightDbContext db, TimeProvider time, ILogger<AgentService> logger)
 {
     public static readonly TimeSpan MaxTokenLifetime = TimeSpan.FromDays(30);

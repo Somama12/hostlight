@@ -44,7 +44,7 @@ public sealed record TimeseriesResponse(
     Guid HostId, DateTimeOffset From, DateTimeOffset To, int StepSeconds,
     IReadOnlyList<long> Timestamps, IReadOnlyList<SeriesResult> Series, bool Truncated);
 
-/// <summary>Read API for hosts and their metrics (system-design.md sections 4.3 and 5).</summary>
+/// <summary>Read API for hosts and their metrics (docs/api/README.md).</summary>
 public static partial class QueryEndpoints
 {
     public const int DefaultPageSize = 50;

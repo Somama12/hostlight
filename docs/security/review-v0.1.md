@@ -1,7 +1,6 @@
 # Security review for v0.1
 
-Reviewed 2026-12-06 against the threat model in
-[`context/system-design.md`](../../context/system-design.md) section 12, by reading
+Reviewed 2026-12-06 against the [threat model](threat-model.md), by reading
 the code and with the tests named below. This is a self-review by the project,
 not an independent audit or a penetration test.
 
@@ -52,6 +51,6 @@ values appear in logs or API responses.
 |---|---|---|
 | No per-tenant cardinality budget | A stolen agent key can create very many series and slow queries or fill the disk | Revoke the key; series per request are bounded by request limits |
 | No per-user query rate limit | A signed-in user can load ClickHouse heavily | Viewers are trusted users; queries have caps and timeouts |
-| Release artifacts are checksummed, not signed; no SBOM | A compromised release page could serve a matching checksum | Planned (M7) |
+| Release artifacts are checksummed, not signed; no SBOM | A compromised release page could serve a matching checksum | Signed releases and an SBOM are planned |
 | Setup code is the only guard before the first admin exists | Someone who can read the server log, or reach the port first, could create the admin | Ports bind to `127.0.0.1`; the install guide says to finish setup before exposing the server |
 | `style-src 'unsafe-inline'` in the CSP | Allows injected inline styles (no script execution) | React escapes all text |

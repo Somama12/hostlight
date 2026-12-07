@@ -54,3 +54,6 @@ __pycache__/
 # --- Local build and backup output ---
 /src/agent/hostlight-agent
 /backups/
+
+# --- Private project notes (kept locally, never committed) ---
+/context/

@@ -9,7 +9,7 @@ public sealed record EnrollRequest(string? Token, string? AgentVersion, HostInfo
 public sealed record EnrollResponse(Guid AgentId, string AgentKey);
 public sealed record HeartbeatRequest(string? AgentVersion, HostInfo? Host, AgentStatus? Status);
 
-/// <summary>Agent control API (system-design.md section 5).</summary>
+/// <summary>Agent control API (enrollment and heartbeats, docs/api/README.md).</summary>
 public static class AgentEndpoints
 {
     public const string EnrollRateLimitPolicy = "agent-enroll";

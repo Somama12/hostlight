@@ -9,7 +9,7 @@ export function errorText(error: unknown): { title: string; detail?: string; tra
   return { title: 'Something went wrong', detail: error instanceof Error ? error.message : undefined };
 }
 
-/** Page-level error: what failed, and a retry. Never a stack trace (theme.md section 8). */
+/** Page-level error: what failed, and a retry. Never a stack trace (ui-design.md section 8). */
 export function ErrorCallout({ error, onRetry, title }: { error: unknown; onRetry?: () => void; title?: string }) {
   const e = errorText(error);
   return (

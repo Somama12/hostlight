@@ -1,7 +1,7 @@
 namespace Hostlight.Domain;
 
 /// <summary>
-/// User roles (system-design.md section 9, ADR-016). The MVP ships <c>admin</c>
+/// User roles (ADR-016). The MVP ships <c>admin</c>
 /// and <c>viewer</c>; <c>editor</c> arrives with the first thing users can edit
 /// (dashboards, alert rules).
 /// </summary>

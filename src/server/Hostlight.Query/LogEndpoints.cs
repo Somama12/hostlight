@@ -47,7 +47,7 @@ public sealed record LogHistogramResponse(DateTimeOffset From, DateTimeOffset To
 public sealed record LogFacetsResponse(DateTimeOffset From, DateTimeOffset To, IReadOnlyList<FacetValue> Hosts,
     IReadOnlyList<FacetValue> Services, IReadOnlyList<FacetValue> Sources, IReadOnlyList<FacetValue> Levels);
 
-/// <summary>Log search, volume histogram, filter values and live tail (system-design.md section 5, ADR-018).</summary>
+/// <summary>Log search, volume histogram, filter values and live tail (ADR-018).</summary>
 public static class LogEndpoints
 {
     public const int DefaultLimit = 100;

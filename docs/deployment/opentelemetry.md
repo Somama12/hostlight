@@ -68,4 +68,4 @@ service:
   that run the agent, so SDK metrics are not charted yet.
 - A sender cannot claim to be an agent: a `hostlight.agent.id` attribute sent
   with an ingest key is dropped.
-- Traces are not accepted (planned for M6).
+- Traces are not accepted yet (distributed tracing is planned).

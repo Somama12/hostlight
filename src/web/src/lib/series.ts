@@ -1,6 +1,6 @@
 import type { SeriesResult, TimeseriesResponse } from '../api/types';
 
-/** Chart palette from theme.md section 2.3 (validated for the dark surface). */
+/** Chart palette from ui-design.md section 2.3 (validated for the dark surface). */
 export const CHART_COLORS = ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23', '#9887ef'] as const;
 
 export interface ChartLine {
@@ -14,7 +14,7 @@ export interface ChartLine {
 /**
  * Assigns colors by entity, never by rank: keys listed in `order` always get the
  * same slot, other keys follow in sorted order. Beyond the palette, colors repeat
- * with dashed lines (theme.md section 2.3).
+ * with dashed lines (ui-design.md section 2.3).
  */
 export function assignColors(keys: string[], order: readonly string[] = []): Map<string, { color: string; dashed: boolean }> {
   const known = order.filter((k) => keys.includes(k));

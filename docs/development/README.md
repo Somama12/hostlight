@@ -78,7 +78,7 @@ npm run build        # dist/, copied into the server image as wwwroot
 ```
 
 Charts use uPlot. Colors, spacing and type come from `src/styles/tokens.css`,
-which mirrors `context/theme.md`. The dashboard has no mock data: run a server
+which implements the [UI design system](ui-design.md). The dashboard has no mock data: run a server
 and an agent (below) to see something.
 
 ## End to end

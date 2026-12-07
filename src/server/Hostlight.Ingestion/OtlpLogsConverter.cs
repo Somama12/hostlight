@@ -11,7 +11,7 @@ namespace Hostlight.Ingestion;
 public sealed record LogConversionResult(IReadOnlyList<LogRow> Rows, long Rejected, string? RejectionMessage);
 
 /// <summary>
-/// Converts OTLP logs into <see cref="LogRow"/>s (system-design.md section 4.4, ADR-018).
+/// Converts OTLP logs into <see cref="LogRow"/>s (ADR-018).
 /// Records are refused only for timestamps outside the accepted window; oversized
 /// bodies and attributes are cut instead, because dropping a log line loses more
 /// than shortening it.

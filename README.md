@@ -113,9 +113,8 @@ flowchart LR
 * **ClickHouse** stores metrics (15 days) and logs (7 days by default, with a
   full-text index); **PostgreSQL** stores everything else.
 
-Details and the 18 architecture decision records:
-[architecture](docs/architecture/README.md),
-[`context/system-design.md`](context/system-design.md).
+Details: [architecture](docs/architecture/README.md) and the
+[architecture decision records](docs/architecture/decisions.md).
 
 ## Quick start
 
@@ -184,7 +183,7 @@ That is a local trial. For real hosts (HTTPS, packages, systemd), follow the
 | Notifications | [Install: 6](docs/deployment/install.md#6-set-up-notifications) |
 | Upgrading | [Install: upgrading](docs/deployment/install.md#upgrading) |
 
-**Docker Compose** is the supported deployment (ADR-006): one server, one
+**Docker Compose** is the supported deployment ([ADR-006](docs/architecture/decisions.md#adr-006-docker-compose-is-the-supported-deployment)): one server, one
 ClickHouse, one PostgreSQL on a single machine. Kubernetes and Helm are not
 supported yet.
 
@@ -330,13 +329,26 @@ vulnerability scans and a secret scan. See the
 
 ## Roadmap
 
-| | |
-|---|---|
-| **Done** | Linux agent and metrics, dashboard, accounts and roles, alerting with four channel types, logs with live tail, API keys for OpenTelemetry, audit log, packages, backup and restore |
-| **Next: v0.1** | Benchmarks on the 2 vCPU / 4 GB reference VM, then the first release with published images and packages |
-| **Then** | Traces and service views (M6); OIDC single sign-on, finer roles, rate limits and quotas, signed releases and SBOM (M7); Windows and macOS agents |
+**Available today** (in this repository, not yet released): the Linux agent
+and host metrics, logs with search and live tail, alerting by email, Slack,
+Microsoft Teams and webhooks, accounts with admin and viewer roles, API keys
+for OpenTelemetry senders, an audit log, agent packages, and backup and
+restore. See the [known limitations](docs/release/v0.1-known-limitations.md).
 
-Progress is tracked in [`context/progress-track.md`](context/progress-track.md).
+**Planned** (none of this exists yet; order and scope may change):
+
+* **First stable release:** published performance benchmarks on a 2 vCPU /
+  4 GB VM, then v0.1 with prebuilt server images and agent packages.
+* **Distributed tracing:** trace ingestion over OTLP, trace search and views,
+  and service maps.
+* **Access control:** OIDC single sign-on and more granular roles and
+  permissions.
+* **Ingestion limits:** rate limits and usage quotas per key and per source.
+* **More platforms:** Windows and macOS agents.
+* **Supply chain:** signed releases and a software bill of materials (SBOM).
+
+Ideas and requests are welcome as
+[feature requests](https://github.com/Somama12/hostlight/issues/new/choose).
 
 ## License and project
 
