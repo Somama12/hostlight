@@ -1,31 +1,62 @@
 name: Public install check
 
-# After a release is published and the repository and server image are public:
-# installs it on clean VMs with the exact commands from the README, without any
-# GitHub credentials, and reports the time from the first command to the first
-# metrics. Manual only.
+# Installs a release on clean VMs with the README's commands, without any GitHub
+# or registry credentials on the machine, and reports the time from the first
+# command to the first metrics. Ubuntu 22.04 starts without Docker, so the
+# installer has to install it. Manual only.
+#
+# source = release: everything from public URLs (after the release is published).
+# source = draft:   before publishing. The release files are downloaded from the
+#                   draft with the workflow's token (drafts are not public) and
+#                   handed to the installers with --artifact-dir / --package-dir;
+#                   the install scripts (raw.githubusercontent.com at the tag) and
+#                   the server image (ghcr.io) are still fetched anonymously.
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: Published version to install
+        description: Version to install
         default: "0.1.0"
+      source:
+        description: Where the release files come from
+        type: choice
+        options: [release, draft]
+        default: release
 
 permissions:
   contents: read
 
 jobs:
   install:
-    name: Public install (${{ matrix.os }})
+    name: Public install (${{ matrix.os }}${{ matrix.remove_docker && ', no Docker' || '' }}, ${{ inputs.source }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
+    permissions:
+      contents: write # read a draft release (source = draft only)
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, ubuntu-22.04]
+        include:
+          - os: ubuntu-24.04
+            remove_docker: false
+          - os: ubuntu-22.04
+            remove_docker: true
     steps:
       - uses: actions/checkout@v7
-      - name: Install from GitHub as an external user would
+      - name: Download the draft release files
+        if: inputs.source == 'draft'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          gh release download "v${VERSION}" --repo "${GITHUB_REPOSITORY}" --dir "${RUNNER_TEMP}/release"
+          ls -l "${RUNNER_TEMP}/release"
+      - name: Install as an external user would (no credentials)
         env:
           VERSION: ${{ inputs.version }}
-        run: sudo env "REPORT=${GITHUB_STEP_SUMMARY}" scripts/test-public-install.sh "${VERSION}"
+          REMOVE_DOCKER: ${{ matrix.remove_docker && '1' || '0' }}
+          ARTIFACT_DIR: ${{ inputs.source == 'draft' && format('{0}/release', runner.temp) || '' }}
+        run: |
+          # The test runs as root with a fresh, empty Docker config and no tokens.
+          sudo env "REPORT=${GITHUB_STEP_SUMMARY}" "REMOVE_DOCKER=${REMOVE_DOCKER}" "ARTIFACT_DIR=${ARTIFACT_DIR}" \
+            scripts/test-public-install.sh "${VERSION}"
