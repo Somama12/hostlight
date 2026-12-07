@@ -39,7 +39,7 @@ Last updated: 2026-12-06 (M5)
 
 ### Open items
 
-1. **Code of Conduct contact:** set to somamasiddiqui11@gmail.com by the maintainer (2026-12-07).
+1. **Code of Conduct contact:** set to `somamasiddiqui11@gmail.com` by the maintainer (2026-12-07).
 2. **Trademark registers:** USPTO/EUIPO/UKIPO searches for "Hostlight" not yet
    done (not reachable from the build environment). Maintainer to run before
    investing in branding.
