@@ -32,6 +32,8 @@ ok() { echo "${G}✓${N} $*"; }
 warn() { echo "${Y}warning:${N} $*" >&2; }
 die() { echo "${R}error:${N} $*" >&2; exit 1; }
 
+# A terminal to ask on, even when stdin is a pipe; false in cron jobs and CI.
+have_tty() { { : </dev/tty; } 2>/dev/null; }
 need_root() { [[ "$(id -u)" -eq 0 ]] || die "run as root: sudo hostlight $*"; }
 need_install() {
     [[ -e "${HL_HOME}/current/compose.yaml" ]] || die "Hostlight is not installed here (${HL_HOME}/current is missing). Install: see https://github.com/${REPO}#install"
@@ -138,7 +140,10 @@ cmd_setup_code() {
 cmd_backup() {
     need_root backup; need_install
     local dest="${1:-${HL_BACKUPS}/hostlight-$(installed_version)-$(date -u +%Y%m%dT%H%M%SZ)}"
-    mkdir -p "$(dirname "${dest}")"; chmod 0700 "$(dirname "${dest}")"
+    # Our own backup directory is private; a directory the user names is left as it is
+    # (the backup itself is always created with mode 0700).
+    [[ -d "${HL_BACKUPS}" ]] || install -d -m 0700 "${HL_BACKUPS}"
+    mkdir -p "$(dirname "${dest}")"
     HOSTLIGHT_COMPOSE_FILE="${HL_HOME}/current/compose.yaml" HOSTLIGHT_ENV_FILE="${HL_ENV}" "${HL_HOME}/current/scripts/backup.sh" "${dest}"
 }
 
@@ -170,7 +175,7 @@ cmd_upgrade() {
     fi
     [[ "${check}" == false ]] || { echo "Run: sudo hostlight upgrade"; return 0; }
     if [[ "${yes}" == false ]]; then
-        [[ -r /dev/tty ]] || die "no terminal to confirm on: re-run with --yes"
+        have_tty || die "no terminal to confirm on: re-run with --yes"
         read -r -p "Upgrade Hostlight ${current} -> ${target}? The server is briefly unavailable. [y/N] " answer </dev/tty
         [[ "${answer}" == [yY]* ]] || { echo "Cancelled."; return 1; }
     fi
@@ -231,7 +236,7 @@ cmd_rollback() {
     [[ -n "${prev}" && -d "${HL_HOME}/releases/${prev}" ]] || die "no previous release to roll back to"
     local current; current="$(installed_version)"
     if [[ "${yes}" == false ]]; then
-        [[ -r /dev/tty ]] || die "no terminal to confirm on: re-run with --yes"
+        have_tty || die "no terminal to confirm on: re-run with --yes"
         read -r -p "Switch back from ${current} to ${prev}? [y/N] " answer </dev/tty
         [[ "${answer}" == [yY]* ]] || { echo "Cancelled."; return 1; }
     fi
@@ -262,7 +267,7 @@ cmd_uninstall() {
         echo "Kept: your data (Docker volumes) and ${HL_ENV}, so installing again brings everything back."
     fi
     if [[ "${yes}" == false ]]; then
-        [[ -r /dev/tty ]] || die "no terminal to confirm on: re-run with --yes"
+        have_tty || die "no terminal to confirm on: re-run with --yes"
         local word=uninstall; [[ "${purge}" == true ]] && word="delete all data"
         read -r -p "Type '${word}' to continue: " answer </dev/tty
         [[ "${answer}" == "${word}" ]] || { echo "Cancelled."; return 1; }

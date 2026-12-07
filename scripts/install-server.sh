@@ -80,9 +80,11 @@ case "$(uname -m)" in
     *) die "unsupported CPU architecture $(uname -m): Hostlight supports amd64 (x86_64) and arm64 (aarch64)." ;;
 esac
 [[ -r /etc/os-release ]] || die "/etc/os-release is missing: cannot tell which Linux distribution this is."
+# Read os-release in a subshell: it defines VERSION, which must not replace ours.
 # shellcheck disable=SC1091
-. /etc/os-release
-os_id="${ID:-unknown}"; os_ver="${VERSION_ID:-}"
+os_field() { (. /etc/os-release && eval "printf '%s' \"\${$1:-}\""); }
+os_id="$(os_field ID)"; os_id="${os_id:-unknown}"; os_ver="$(os_field VERSION_ID)"
+PRETTY_NAME="$(os_field PRETTY_NAME)"
 info "system: ${PRETTY_NAME:-${os_id} ${os_ver}}, ${arch}"
 [[ -d /run/systemd/system ]] || die "systemd is not running (init: $(ps -p 1 -o comm= 2>/dev/null || echo unknown)). The installer needs systemd to start Hostlight at boot; containers and WSL without systemd are not supported."
 case "${os_id}:${os_ver}" in
@@ -250,11 +252,23 @@ if [[ -n "${image_archive}" ]]; then
     info "loading the server image from ${image_archive}"
     docker load -q -i "${image_archive}" >/dev/null || die "could not load ${image_archive}"
 fi
+# Undo a fresh installation that failed before anything ran, so the installer can simply be run again.
+undo_partial() {
+    systemctl disable hostlight >/dev/null 2>&1 || true
+    rm -f "${HL_UNIT}" "${HL_BIN}"
+    systemctl daemon-reload >/dev/null 2>&1 || true
+    rm -rf "${HL_HOME}"
+    if [[ "${reinstall}" == false ]]; then rm -f "${HL_ENV}"; rmdir /etc/hostlight 2>/dev/null || true; fi
+}
+
 say "Downloading the container images"
 for img in $("${HL_BIN}" compose config --images); do
     if docker image inspect "${img}" >/dev/null 2>&1; then ok "${img} (already present)"; continue; fi
     info "${img}"
-    docker pull -q "${img}" >/dev/null || die "could not download ${img}. Check that this machine can reach the registry, then run the installer again."
+    if ! docker pull -q "${img}" >/dev/null; then
+        undo_partial
+        die "could not download ${img}. Nothing was left installed. Check that this machine can reach the registry, then run the installer again."
+    fi
     ok "${img}"
 done
 

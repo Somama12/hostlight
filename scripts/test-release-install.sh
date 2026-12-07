@@ -207,6 +207,12 @@ hostlight backup "${work}/backup" >/dev/null || fail "hostlight backup failed"
 [[ -s "${work}/backup/postgres.dump" && -d "${work}/backup/clickhouse" && "$(stat -c %a "${work}/backup/env")" == 600 ]] || fail "backup is incomplete"
 pass "hostlight backup writes PostgreSQL, ClickHouse and the 0600 settings file"
 
+hostlight restore "${work}/backup" --yes >"${work}/restore.log" 2>&1 || { cat "${work}/restore.log"; fail "hostlight restore failed"; }
+sign_in || fail "sign-in after restore failed"
+[[ -n "$(host_json)" ]] || fail "the host is missing after restore"
+wait_for 120 "the host to report again after restore" host_online
+pass "hostlight restore brings back the backup; the account works and the agent keeps reporting"
+
 # ---------------------------------------------------------------- upgrade, rollback
 next="${version%%-*}"; next="${next%.*}.$(( ${next##*.} + 1 ))-upgradetest"
 current_image="$(cat /opt/hostlight/current/IMAGE)"

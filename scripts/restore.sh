@@ -34,7 +34,7 @@ if [[ -n "${backup_key}" && "${backup_key}" != "${HOSTLIGHT_SECRET_KEY:-}" ]]; t
     [[ "${2:-}" == "--yes" ]] || { echo "Stopping. Re-run with --yes to restore anyway." >&2; exit 1; }
 fi
 if [[ "${2:-}" != "--yes" ]]; then
-    [[ -r /dev/tty ]] || { echo "no terminal to confirm on: re-run with --yes" >&2; exit 1; }
+    { : </dev/tty; } 2>/dev/null || { echo "no terminal to confirm on: re-run with --yes" >&2; exit 1; }
     read -r -p "Replace all Hostlight data with ${src}? Type 'restore' to continue: " answer </dev/tty
     [[ "${answer}" == restore ]] || { echo "Cancelled."; exit 1; }
 fi
