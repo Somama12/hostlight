@@ -123,7 +123,7 @@ You need a Linux machine with **Docker Engine 24+ and Compose v2** (2 vCPU and
 4 GB RAM is enough for a small fleet) and **Go 1.26+** to build the agent until
 packages are published.
 
-**1. Start the server**
+### 1. Start the server
 
 ```bash
 git clone https://github.com/Somama12/hostlight.git && cd hostlight
@@ -134,7 +134,7 @@ docker compose -f deploy/compose/compose.yaml up -d --build --wait
 The first build takes a few minutes. When the command returns, three containers
 are healthy.
 
-**2. Create the administrator**
+### 2. Create the administrator
 
 ```bash
 docker compose -f deploy/compose/compose.yaml logs server | grep "setup code"
@@ -143,7 +143,7 @@ docker compose -f deploy/compose/compose.yaml logs server | grep "setup code"
 Open <http://127.0.0.1:8080>, enter the code, and choose a user name and a
 password (12 characters or more).
 
-**3. Watch this machine**
+### 3. Watch this machine
 
 ```bash
 TOKEN=$(docker compose -f deploy/compose/compose.yaml exec -T server \
