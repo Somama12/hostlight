@@ -87,7 +87,9 @@ The order agreed for the first public release:
 3. The installer, upgrade, uninstall and release pipeline are merged, and CI
    is green.
 4. The release dry run is green.
-5. A preliminary name check for "Hostlight" is done (not legal advice).
+5. The name "Hostlight" is checked: a preliminary search of package registries,
+   GitHub and the web, then the maintainer's own trademark search (USPTO,
+   EUIPO) before the public step.
 6. The maintainer approves the tag, then the visibility change, the package
    visibility and the publication (steps 2 to 4).
 7. The public install check is green.
