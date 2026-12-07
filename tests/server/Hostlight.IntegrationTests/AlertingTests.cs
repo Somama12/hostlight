@@ -58,6 +58,24 @@ public sealed class SlowChannelSender(TimeSpan hang) : INotificationSender
     }
 }
 
+/// <summary>Records sends; fails every send while <see cref="Fail"/> is set, like an endpoint that is down.</summary>
+public sealed class FlakySender : INotificationSender
+{
+    public bool Fail { get; set; }
+    public ConcurrentQueue<string> Sent { get; } = new();
+
+    public Task SendAsync(string channelType, ChannelConfig config, AlertMessage message, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        if (Fail)
+        {
+            throw new NotificationException("Webhook answered HTTP 500.");
+        }
+        Sent.Enqueue(message.Status);
+        return Task.CompletedTask;
+    }
+}
+
 /// <summary>
 /// Alerting against real PostgreSQL and ClickHouse: rules API and roles, the state machine
 /// driven through the real evaluator with data sent through OTLP, outbox delivery, silences,
@@ -618,9 +636,41 @@ public sealed class AlertingTests(Databases db)
         // The slow channel cost one timeout, not one per row; its second row waits for the next try.
         Assert.True(elapsed < hang * 2, $"dispatch took {elapsed}");
         var rows = await DbAsync(app, d => d.NotificationDeliveries.AsNoTracking().Where(x => x.ChannelId == Guid.Parse(slow)).OrderBy(x => x.CreatedAt).ToListAsync(Ct));
-        Assert.All(rows, r => Assert.Equal(("pending", 1), (r.Status, r.Attempts)));
+        // The row that was never tried does not use up one of its attempts.
+        Assert.Equal([("pending", 1), ("pending", 0)], rows.Select(r => (r.Status, r.Attempts)));
         Assert.Contains("did not answer", rows[0].LastError, StringComparison.Ordinal);
         Assert.StartsWith("Not sent: an earlier notification to this channel failed", rows[1].LastError, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Resolved_never_overtakes_a_firing_notification_that_is_waiting_to_be_retried()
+    {
+        // Regression (independent test T39): the firing notice failed and went into backoff, the alert
+        // resolved, and the resolved notice was sent first, leaving the receiver showing "firing".
+        var clock = new TestClock();
+        var sender = new FlakySender { Fail = true };
+        await using var app = App(db, "fifo", clock, sender);
+        await DisableDefaultRulesAsync(app);
+        using var admin = await app.CreateSignedInClientAsync(Roles.Admin);
+        var (_, key) = await app.EnrollAsync("machine-alert-fifo-1", "alert-host");
+        await CreateChannelAsync(admin, new { name = "Hook", type = "webhook", url = "https://hook.example.com/x" });
+        await CreateRuleAsync(admin, new { name = "CPU", signal = "cpu_utilization", threshold = 50, window_seconds = 60 });
+
+        await FeedAsync(app, key, clock, TimeSpan.FromMinutes(1), idle: 0.1);
+        Assert.Equal(1, (await EvaluateAsync(app)).Notifications);
+        Assert.Equal(1, await DispatchAsync(app)); // fails: retry in 30 s
+        clock.Advance(TimeSpan.FromMinutes(2));
+        Assert.Equal(1, await DispatchAsync(app)); // fails again: retry in 60 s
+
+        await FeedAsync(app, key, clock, TimeSpan.FromMinutes(2), idle: 0.9);
+        Assert.Equal(1, (await EvaluateAsync(app)).Notifications); // resolved, due now
+        sender.Fail = false;
+        Assert.Equal(0, await DispatchAsync(app)); // must wait behind the firing notice
+        Assert.Empty(sender.Sent);
+
+        clock.Advance(TimeSpan.FromSeconds(61));
+        Assert.Equal(2, await DispatchAsync(app));
+        Assert.Equal(["firing", "resolved"], sender.Sent);
     }
 
     [Fact]
