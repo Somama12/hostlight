@@ -52,6 +52,10 @@ public without the maintainer's go-ahead.
       a download.
 - [ ] The release notes read well and link the known limitations. They state
       that files are not signed.
+- [ ] Once the package is public (step 4): **Actions > Public install check**
+      with `source: draft`. It installs on clean Ubuntu 24.04 and 22.04 (without
+      Docker) VMs with the scripts at the tag and the anonymous image; the
+      draft's files are downloaded beforehand, since drafts are not public.
 
 ## 4. Publish (maintainer)
 
@@ -67,7 +71,8 @@ a published release.
 - [ ] The **maintainer** makes the GHCR package `hostlight-server` public.
       Packages start private, and installs cannot pull a private image.
 - [ ] The **maintainer** publishes the draft release.
-- [ ] **Actions > Public install check > Run workflow** with the version.
+- [ ] **Actions > Public install check > Run workflow** with the version and
+      `source: release`.
       It installs the release on clean Ubuntu 22.04 and 24.04 VMs with the
       README's exact commands and no credentials, and reports the time to the
       first metrics. Quote that number only from this run.
@@ -88,8 +93,8 @@ The order agreed for the first public release:
    is green.
 4. The release dry run is green.
 5. The name "Hostlight" is checked: a preliminary search of package registries,
-   GitHub and the web, then the maintainer's own trademark search (USPTO,
-   EUIPO) before the public step.
+   GitHub and the web, then the maintainer's own USPTO search. Done: the
+   maintainer keeps the name without registering a trademark for now.
 6. The maintainer approves the tag, then the visibility change, the package
    visibility and the publication (steps 2 to 4).
 7. The public install check is green.
