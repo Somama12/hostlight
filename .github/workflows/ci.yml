@@ -209,7 +209,7 @@ jobs:
       - name: Build agent packages (.deb, .rpm, tarball for amd64 and arm64)
         run: |
           sudo apt-get update -q && sudo apt-get install -y -q rpm
-          scripts/package-agent.sh 0.0.0-ci
+          REQUIRE_RPM=1 scripts/package-agent.sh 0.0.0-ci
       - name: Install from the package under systemd (docs/deployment/install.md)
         run: |
           sudo -E scripts/test-install.sh dist

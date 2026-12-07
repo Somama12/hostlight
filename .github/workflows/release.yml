@@ -35,7 +35,7 @@ jobs:
       - name: Agent packages
         run: |
           sudo apt-get update -q && sudo apt-get install -y -q rpm
-          scripts/package-agent.sh "${{ steps.v.outputs.version }}"
+          REQUIRE_RPM=1 scripts/package-agent.sh "${{ steps.v.outputs.version }}"
           cp scripts/install-agent.sh dist/
           (cd dist && sha256sum hostlight-agent* install-agent.sh >SHA256SUMS)
       - name: Server image
