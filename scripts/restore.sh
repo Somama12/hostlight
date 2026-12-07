@@ -7,31 +7,35 @@
 # `docker compose ... up -d --wait`, then run this script.
 #
 # Usage: scripts/restore.sh BACKUP_DIR [--yes]
+# An installed server (scripts/install-server.sh) runs this as `hostlight restore`,
+# which sets HOSTLIGHT_COMPOSE_FILE and HOSTLIGHT_ENV_FILE to the installed files.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-compose_dir="${root}/deploy/compose"
+compose_file="${HOSTLIGHT_COMPOSE_FILE:-${root}/deploy/compose/compose.yaml}"
+env_file="${HOSTLIGHT_ENV_FILE:-${root}/deploy/compose/.env}"
 src="${1:?usage: restore.sh BACKUP_DIR [--yes]}"
 src="$(cd "${src}" && pwd)"
 # shellcheck disable=SC2086
-dc() { docker compose -f "${compose_dir}/compose.yaml" ${COMPOSE_EXTRA:-} "$@"; }
+dc() { docker compose --env-file "${env_file}" -f "${compose_file}" ${COMPOSE_EXTRA:-} "$@"; }
 for f in postgres.dump clickhouse manifest.json; do
     [[ -e "${src}/${f}" ]] || { echo "${src}/${f} is missing: not a Hostlight backup" >&2; exit 1; }
 done
 set -a
-# shellcheck disable=SC1091
-source "${compose_dir}/.env"
+# shellcheck disable=SC1090
+source "${env_file}"
 set +a
 ch() { dc exec -T clickhouse clickhouse-client --user hostlight --password "${CLICKHOUSE_PASSWORD}" --database default --query "$1"; }
 
 backup_key="$(grep -E '^HOSTLIGHT_SECRET_KEY=' "${src}/env" 2>/dev/null | cut -d= -f2- || true)"
 if [[ -n "${backup_key}" && "${backup_key}" != "${HOSTLIGHT_SECRET_KEY:-}" ]]; then
-    echo "WARNING: HOSTLIGHT_SECRET_KEY in deploy/compose/.env differs from the backup's." >&2
-    echo "         Saved notification channels will not decrypt. Copy ${src}/env to deploy/compose/.env first." >&2
+    echo "WARNING: HOSTLIGHT_SECRET_KEY in ${env_file} differs from the backup's." >&2
+    echo "         Saved notification channels will not decrypt. Copy ${src}/env to ${env_file} first." >&2
     [[ "${2:-}" == "--yes" ]] || { echo "Stopping. Re-run with --yes to restore anyway." >&2; exit 1; }
 fi
 if [[ "${2:-}" != "--yes" ]]; then
-    read -r -p "Replace all Hostlight data with ${src}? Type 'restore' to continue: " answer
+    { : </dev/tty; } 2>/dev/null || { echo "no terminal to confirm on: re-run with --yes" >&2; exit 1; }
+    read -r -p "Replace all Hostlight data with ${src}? Type 'restore' to continue: " answer </dev/tty
     [[ "${answer}" == restore ]] || { echo "Cancelled."; exit 1; }
 fi
 
@@ -54,7 +58,8 @@ dc exec -T -u 0 clickhouse rm -rf "/backups/${name}"
 echo "==> Starting the server"
 dc start server >/dev/null
 for _ in $(seq 1 120); do
-    if curl -fs -o /dev/null "http://127.0.0.1:8080/readyz"; then
+    bind="${HOSTLIGHT_BIND:-127.0.0.1}"; [[ "${bind}" != 0.0.0.0 ]] || bind=127.0.0.1
+    if curl -fs -o /dev/null "http://${bind}:8080/readyz"; then
         echo "==> Restored from ${src}"
         exit 0
     fi

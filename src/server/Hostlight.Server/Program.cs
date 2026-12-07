@@ -11,6 +11,12 @@ using Hostlight.Storage.ClickHouse;
 using Hostlight.Storage.Postgres;
 using Microsoft.AspNetCore.RateLimiting;
 
+if (args is ["version"] or ["--version"])
+{
+    Console.WriteLine(BuildVersion.Commit is { } commit ? $"hostlight-server {BuildVersion.Version} ({commit})" : $"hostlight-server {BuildVersion.Version}");
+    return 0;
+}
+
 if (args is ["healthcheck", ..])
 {
     // Used by the container HEALTHCHECK: the runtime image has no curl or wget.
@@ -78,6 +84,8 @@ if (config.GetValue("Startup:MigrateOnStart", true))
     await Startup.MigrateAsync(app.Services, app.Lifetime.ApplicationStopping).ConfigureAwait(false);
 }
 
+app.Logger.LogInformation("Hostlight server {Version} (commit {Commit})", BuildVersion.Version, BuildVersion.Commit ?? "unknown");
+
 if (!app.Services.GetRequiredService<SecretBox>().Encrypts)
 {
     app.Logger.LogWarning("Alerting:SecretKey (HOSTLIGHT_SECRET_KEY) is not set: notification channel settings such as webhook URLs are stored unencrypted.");
@@ -95,6 +103,9 @@ app.MapHealthChecks("/readyz", new() { Predicate = c => c.Tags.Contains("ready")
 app.MapAgentEndpoints();
 app.MapIdentityEndpoints();
 app.MapIngestKeyEndpoints();
+app.MapEnrollmentTokenEndpoints();
+app.MapGet("/api/v1/version", () => Results.Ok(new VersionResponse(BuildVersion.Version, BuildVersion.Commit, BuildVersion.IsRelease)))
+    .RequireAuthorization(AuthPolicies.Viewer);
 app.MapAuditEndpoints();
 app.MapRetentionEndpoints();
 // The read API needs a signed-in user; agent and OTLP endpoints keep their agent-key auth (ADR-016).

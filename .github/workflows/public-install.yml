@@ -1,0 +1,31 @@
+name: Public install check
+
+# After a release is published and the repository and server image are public:
+# installs it on clean VMs with the exact commands from the README, without any
+# GitHub credentials, and reports the time from the first command to the first
+# metrics. Manual only.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Published version to install
+        default: "0.1.0"
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    name: Public install (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-22.04]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install from GitHub as an external user would
+        env:
+          VERSION: ${{ inputs.version }}
+        run: sudo env "REPORT=${GITHUB_STEP_SUMMARY}" scripts/test-public-install.sh "${VERSION}"

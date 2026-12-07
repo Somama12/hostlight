@@ -23,8 +23,29 @@ ingested over OpenTelemetry and sized for a single 2 vCPU / 4 GB VM.
   metrics and a disk spool for logs, so restarts and outages lose nothing;
   hardened systemd unit running as the unprivileged `hostlight` user.
 - **Agent packages and installer**: `.deb`, `.rpm` and tarball for amd64 and
-  arm64, `SHA256SUMS`, and `install-agent.sh`, which picks the right package,
-  verifies its checksum, configures the agent, enrolls it and starts it.
+  arm64, `SHA256SUMS`, and `install-agent.sh`, which checks that the server
+  answers, picks the right package, verifies its checksum, configures the
+  agent, enrolls it and starts it. A rejected token stops the agent with a
+  clear message; the token is never printed or logged.
+- **Server installer**: `install-server.sh`, one command from the release tag.
+  It checks the machine, installs Docker when it is missing, verifies the
+  server bundle against `SHA256SUMS`, generates secrets into a 0600 file,
+  enables a systemd service and prints the first-run setup code. It never
+  overwrites an existing installation.
+- **`hostlight` command**: `status`, `version`, `setup-code`, `enroll-token`,
+  `logs`, `backup`, `restore`, `upgrade` (verified download, backup first,
+  downgrades refused), `rollback` and `uninstall` (keeps data unless
+  `--purge`; installing again reuses it).
+- **Add host**: admins get a ready-to-copy agent install command with a new
+  enrollment token from the Hosts page.
+- **Version reporting**: the server reports its version and source commit in
+  the sidebar, `GET /api/v1/version` and `hostlight-server version`;
+  development builds report `0.0.0-dev`.
+- **Release pipeline**: tests and a full-history secret scan run first; the
+  workflow builds a multi-platform server image (amd64, arm64) pinned by
+  digest, installs the real artifacts on clean Ubuntu 22.04 and 24.04 VMs,
+  and only then drafts the release. `SHA256SUMS` covers every file; files are
+  not signed.
 - **Server** (ASP.NET Core, .NET 10): OTLP metrics and logs over HTTP
   (protobuf and JSON, gzip) and gRPC, with per-agent keys and API keys for
   OpenTelemetry SDKs and Collectors (Administration > API keys, or the

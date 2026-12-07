@@ -1,59 +1,228 @@
 name: Release
 
-# Runs only when a maintainer pushes a version tag (v0.1.0, ...). Builds the agent
-# packages and the server image, pushes the image to GHCR and creates a DRAFT
-# GitHub release with the packages, checksums and the install script. Nothing is
-# public until a maintainer reviews and publishes the draft (docs/release/checklist.md).
+# Builds, tests and drafts a release. Two ways to run it:
+#
+# - Push a version tag (v0.1.0): runs the whole CI suite and a full-history secret
+#   scan, builds the agent packages and the multi-platform server image, pushes the
+#   image to GHCR, packs the server bundle pinned to the image digest, installs the
+#   real artifacts on clean Ubuntu 22.04 and 24.04 VMs (scripts/test-release-install.sh),
+#   and only then creates a DRAFT GitHub release. Nothing is public until a
+#   maintainer reviews and publishes the draft (docs/release/checklist.md).
+# - Run it by hand (workflow_dispatch) for a dry run: the same builds and install
+#   tests from any branch, with the image passed between jobs as a file. It pushes
+#   no image and creates no release; the artifacts are kept on the run for 14 days.
 on:
   push:
     tags: ["v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to build and test (dry run, nothing is published)
+        default: "0.1.0"
 
 permissions:
   contents: read
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/somama12/hostlight-server
+  DRY_RUN: ${{ github.event_name == 'workflow_dispatch' }}
+
 jobs:
-  release:
-    name: Build and draft the release
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
+  tests:
+    name: CI suite
+    uses: ./.github/workflows/ci.yml
     permissions:
-      contents: write   # create the draft release
-      packages: write   # push the server image to GHCR
+      contents: read
+      pull-requests: read
+
+  history:
+    name: Secret scan (full history)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: gitleaks over every commit on every branch and tag
+        run: |
+          git fetch --quiet origin '+refs/heads/*:refs/remotes/origin/*' '+refs/tags/*:refs/tags/*'
+          docker run --rm -v "${PWD}:/repo" ghcr.io/gitleaks/gitleaks:v8.28.0 git /repo --log-opts=--all --redact --no-banner -v
+
+  build:
+    name: Build artifacts
+    needs: [tests, history]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write # push the server image (tag runs only)
+    outputs:
+      version: ${{ steps.v.outputs.version }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
           go-version-file: src/agent/go.mod
           cache-dependency-path: src/agent/go.sum
-      - name: Version from the tag
+      - name: Version
         id: v
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
         run: |
-          version="${GITHUB_REF_NAME#v}"
+          if [ "${DRY_RUN}" = true ]; then version="${INPUT_VERSION#v}"; else version="${GITHUB_REF_NAME#v}"; fi
+          echo "${version}" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$' || { echo "not a version: ${version}"; exit 1; }
           grep -q "^## \[${version}\]" CHANGELOG.md || { echo "CHANGELOG.md has no section for ${version}"; exit 1; }
-          grep -q "^VERSION=\"${version}\"" scripts/install-agent.sh || { echo "scripts/install-agent.sh VERSION is not ${version}"; exit 1; }
+          for s in install-agent.sh install-server.sh; do
+            grep -q "^VERSION=\"${version}\"" "scripts/${s}" || { echo "scripts/${s}: VERSION is not ${version}"; exit 1; }
+          done
           echo "version=${version}" >>"${GITHUB_OUTPUT}"
-      - name: Agent packages
+          echo "commit=${GITHUB_SHA}" >>"${GITHUB_OUTPUT}"
+      - name: Agent packages (.deb, .rpm, tarball; amd64 and arm64)
         run: |
           sudo apt-get update -q && sudo apt-get install -y -q rpm
           REQUIRE_RPM=1 scripts/package-agent.sh "${{ steps.v.outputs.version }}"
-          cp scripts/install-agent.sh dist/
-          (cd dist && sha256sum hostlight-agent* install-agent.sh >SHA256SUMS)
-      - name: Server image
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - name: Server image (linux/amd64 and linux/arm64)
+        id: image
         env:
-          IMAGE: ghcr.io/${{ github.repository_owner }}/hostlight-server
           VERSION: ${{ steps.v.outputs.version }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          image="$(echo "${IMAGE}" | tr '[:upper:]' '[:lower:]')"
-          echo "${GH_TOKEN}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
-          docker build -f deploy/docker/server.Dockerfile --label "org.opencontainers.image.version=${VERSION}" \
-            --label "org.opencontainers.image.source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" -t "${image}:${VERSION}" .
-          docker push "${image}:${VERSION}"
-          docker inspect --format '{{index .RepoDigests 0}}' "${image}:${VERSION}" | tee dist/server-image.txt
-      - name: Draft release
+          args=(-f deploy/docker/server.Dockerfile --build-arg "HOSTLIGHT_VERSION=${VERSION}" --build-arg "HOSTLIGHT_COMMIT=${GITHUB_SHA::12}"
+                --label "org.opencontainers.image.version=${VERSION}" --label "org.opencontainers.image.revision=${GITHUB_SHA}"
+                --label "org.opencontainers.image.source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
+                --label "org.opencontainers.image.licenses=Apache-2.0" -t "${IMAGE}:${VERSION}")
+          if [ "${DRY_RUN}" = true ]; then
+            # amd64 is kept as a file for the install test; arm64 is checked in the next step.
+            docker buildx build "${args[@]}" --platform linux/amd64 --output "type=docker,dest=${RUNNER_TEMP}/server-image.tar" .
+            echo "ref=${IMAGE}:${VERSION}" >>"${GITHUB_OUTPUT}"
+          else
+            echo "${GH_TOKEN}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+            docker buildx build "${args[@]}" --platform linux/amd64,linux/arm64 --provenance=false --metadata-file meta.json --push .
+            digest="$(python3 -c 'import json; print(json.load(open("meta.json"))["containerimage.digest"])')"
+            echo "ref=${IMAGE}:${VERSION}@${digest}" >>"${GITHUB_OUTPUT}"
+          fi
+      - name: arm64 server image and agent start and report their version (under emulation)
         env:
-          GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.v.outputs.version }}
         run: |
-          awk -v v="${VERSION}" '$0 ~ "^## \\[" v "\\]" {p=1; next} /^## \[/ {p=0} p' CHANGELOG.md >notes.md
+          if [ "${DRY_RUN}" = true ]; then
+            docker buildx build -f deploy/docker/server.Dockerfile --build-arg "HOSTLIGHT_VERSION=${VERSION}" --platform linux/arm64 \
+              --output "type=docker,dest=${RUNNER_TEMP}/arm64.tar" -t "${IMAGE}:${VERSION}-arm64" .
+            docker load -q -i "${RUNNER_TEMP}/arm64.tar" && rm "${RUNNER_TEMP}/arm64.tar"
+            ref="${IMAGE}:${VERSION}-arm64"
+          else
+            ref="${{ steps.image.outputs.ref }}"
+          fi
+          docker run --rm --platform linux/arm64 "${ref}" version | tee /dev/stderr | grep "hostlight-server ${VERSION}"
+          mkdir -p "${RUNNER_TEMP}/a" && tar -xzf "dist/hostlight-agent_${VERSION}_linux_arm64.tar.gz" -C "${RUNNER_TEMP}/a"
+          docker run --rm --platform linux/arm64 -v "${RUNNER_TEMP}/a:/a:ro" busybox sh -c '/a/*/hostlight-agent version' | tee /dev/stderr | grep "${VERSION} (linux/arm64"
+      - name: Server bundle, install scripts and checksums
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          scripts/package-server.sh "${VERSION}" "${{ steps.image.outputs.ref }}"
+          cp scripts/install-server.sh scripts/install-agent.sh dist/
+          (cd dist && sha256sum hostlight-* install-*.sh >SHA256SUMS && cat SHA256SUMS)
+          echo "${{ steps.image.outputs.ref }}" >dist/server-image.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-${{ steps.v.outputs.version }}
+          path: dist/
+          retention-days: 14
+      - uses: actions/upload-artifact@v7
+        if: env.DRY_RUN == 'true'
+        with:
+          name: server-image
+          path: ${{ runner.temp }}/server-image.tar
+          retention-days: 3
+
+  install-test:
+    name: Install test (${{ matrix.os }}${{ matrix.remove_docker && ', installs Docker' || '' }})
+    needs: build
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: read # pull the pushed image (tag runs)
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            remove_docker: false
+          - os: ubuntu-22.04
+            remove_docker: true
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          name: release-${{ needs.build.outputs.version }}
+          path: dist
+      - uses: actions/download-artifact@v7
+        if: env.DRY_RUN == 'true'
+        with:
+          name: server-image
+          path: ${{ runner.temp }}
+      - name: Checksums of the downloaded artifacts
+        run: cd dist && sha256sum -c SHA256SUMS
+      - name: Install, add a host, upgrade, uninstall and reinstall
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REMOVE_DOCKER: ${{ matrix.remove_docker && '1' || '0' }}
+        run: |
+          if [ "${DRY_RUN}" = true ]; then
+            export IMAGE_ARCHIVE="${RUNNER_TEMP}/server-image.tar"
+          else
+            # The pushed image stays private until the package is made public, so the
+            # installer pulls it with the workflow's credentials.
+            export GHCR_TOKEN="${GH_TOKEN}"
+          fi
+          sudo -E env "REPORT=${GITHUB_STEP_SUMMARY}" scripts/test-release-install.sh dist
+
+  draft:
+    name: Draft the GitHub release
+    needs: [build, install-test]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # create the draft release
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          name: release-${{ needs.build.outputs.version }}
+          path: dist
+      - name: Create the draft (not published)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          (cd dist && sha256sum -c SHA256SUMS)
+          {
+            awk -v v="${VERSION}" '$0 ~ "^## \\[" v "\\]" {p=1; next} /^## \[/ {p=0} p' CHANGELOG.md
+            echo
+            echo "## Install"
+            echo
+            echo '```bash'
+            echo "curl -fsSL https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/v${VERSION}/scripts/install-server.sh | sudo bash"
+            echo '```'
+            echo
+            echo "Then add hosts from the dashboard (Hosts > Add host). Guide: [docs/deployment/install.md](https://github.com/${GITHUB_REPOSITORY}/blob/v${VERSION}/docs/deployment/install.md)."
+            echo
+            echo "## Verify"
+            echo
+            echo "Every file is listed in \`SHA256SUMS\`; the install scripts check it for you. By hand: \`sha256sum -c SHA256SUMS --ignore-missing\`."
+            echo "Artifacts are not signed in this release."
+            echo
+            echo "Server image: \`$(cat dist/server-image.txt)\`"
+            echo
+            echo "Built from commit ${GITHUB_SHA} by [this workflow run](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})."
+          } >notes.md
           gh release create "${GITHUB_REF_NAME}" --draft --verify-tag --title "Hostlight ${VERSION}" --notes-file notes.md dist/*

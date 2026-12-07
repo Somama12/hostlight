@@ -1,0 +1,21 @@
+# Installed by scripts/install-server.sh as /etc/systemd/system/hostlight.service.
+# Starts the Hostlight Compose stack at boot and stops it cleanly at shutdown.
+# Data lives in Docker volumes and survives restarts, upgrades and uninstalls
+# (unless `hostlight uninstall --purge`).
+[Unit]
+Description=Hostlight server (Docker Compose: server, ClickHouse, PostgreSQL)
+Documentation=https://github.com/Somama12/hostlight
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/hostlight compose up --detach --wait --wait-timeout 300 --remove-orphans
+ExecStop=/usr/local/bin/hostlight compose stop
+TimeoutStartSec=600
+TimeoutStopSec=120
+
+[Install]
+WantedBy=multi-user.target

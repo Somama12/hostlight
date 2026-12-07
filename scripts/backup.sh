@@ -9,20 +9,23 @@
 #
 # Usage: scripts/backup.sh [DEST_DIR]      (default ./backups/hostlight-<UTC time>)
 #        COMPOSE_EXTRA="-f other.yaml"     extra compose files
+# An installed server (scripts/install-server.sh) runs this as `hostlight backup`,
+# which sets HOSTLIGHT_COMPOSE_FILE and HOSTLIGHT_ENV_FILE to the installed files.
 # PostgreSQL and ClickHouse are dumped one after the other while the server keeps
 # running, so data that arrives in between may be in one and not the other.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-compose_dir="${root}/deploy/compose"
+compose_file="${HOSTLIGHT_COMPOSE_FILE:-${root}/deploy/compose/compose.yaml}"
+env_file="${HOSTLIGHT_ENV_FILE:-${root}/deploy/compose/.env}"
 name="hostlight-$(date -u +%Y%m%dT%H%M%SZ)"
 dest="${1:-${PWD}/backups/${name}}"
 # shellcheck disable=SC2086
-dc() { docker compose -f "${compose_dir}/compose.yaml" ${COMPOSE_EXTRA:-} "$@"; }
-[[ -f "${compose_dir}/.env" ]] || { echo "no ${compose_dir}/.env: is this the install directory?" >&2; exit 1; }
+dc() { docker compose --env-file "${env_file}" -f "${compose_file}" ${COMPOSE_EXTRA:-} "$@"; }
+[[ -f "${env_file}" ]] || { echo "no ${env_file}: is this the install directory?" >&2; exit 1; }
 set -a
-# shellcheck disable=SC1091
-source "${compose_dir}/.env"
+# shellcheck disable=SC1090
+source "${env_file}"
 set +a
 ch() { dc exec -T clickhouse clickhouse-client --user hostlight --password "${CLICKHOUSE_PASSWORD}" --database hostlight --query "$1"; }
 
@@ -40,7 +43,7 @@ ch "BACKUP DATABASE hostlight TO File('/backups/${name}/')" >/dev/null
 dc cp "clickhouse:/backups/${name}" "${dest}/clickhouse" >/dev/null
 dc exec -T -u 0 clickhouse rm -rf "/backups/${name}"
 
-install -m 0600 "${compose_dir}/.env" "${dest}/env"
+install -m 0600 "${env_file}" "${dest}/env"
 python3 - "${dest}/manifest.json" "$(ch "SELECT count() FROM metric_samples")" "$(ch "SELECT count() FROM logs")" \
     "$(dc exec -T postgres psql -U hostlight -d hostlight -Atc 'SELECT count(*) FROM agents')" \
     "$(dc images server --format json 2>/dev/null | head -c 2000 || true)" <<'PY'

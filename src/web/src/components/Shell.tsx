@@ -9,6 +9,17 @@ import { api } from '../api/client';
 import { useHost } from '../api/hooks';
 import { useActiveAlerts } from '../api/alertHooks';
 import { ErrorCallout } from './States';
+import { versionQuery } from './AddHost';
+
+/** Version of the running server, so users can tell which release they run. */
+function SidebarFooter() {
+  const v = useQuery(versionQuery).data;
+  return (
+    <div className="sidebar-footer" data-testid="server-version">
+      {v ? `Hostlight ${v.release ? `v${v.version}` : `${v.version}${v.commit ? ` (${v.commit.slice(0, 7)})` : ''}`}` : 'Hostlight'} · Apache-2.0
+    </div>
+  );
+}
 
 export function Shell() {
   const user = useQuery(sessionQuery).data?.user;
@@ -72,7 +83,7 @@ export function Shell() {
             </>
           )}
         </nav>
-        <div className="sidebar-footer">Self-hosted · Apache-2.0</div>
+        <SidebarFooter />
       </aside>
       <TopBar />
       <main className="main">

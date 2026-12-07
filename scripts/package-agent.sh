@@ -123,6 +123,6 @@ SPEC
     cp "${r}"/RPMS/*/*.rpm "${dist}/"
 done
 
-(cd "${dist}" && sha256sum hostlight-agent* >SHA256SUMS)
+(cd "${dist}" && sha256sum hostlight-* >SHA256SUMS)
 echo "==> dist/"
 ls -l "${dist}"

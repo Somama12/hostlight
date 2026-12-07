@@ -1,11 +1,14 @@
+import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
-import { Search, ServerOff } from 'lucide-react';
+import { Plus, Search, ServerOff } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useHosts } from '../api/hooks';
 import type { Host, HostStatus } from '../api/types';
+import { AddHostPanel } from '../components/AddHost';
 import { ErrorCallout, Skeleton, WarningCallout } from '../components/States';
 import { StatusBadge } from '../components/StatusBadge';
 import { formatAgo, formatDuration, formatNumber, formatPercent } from '../lib/format';
+import { isAdmin, sessionQuery } from '../lib/session';
 import { DEFAULT_REFRESH, refreshMs } from '../lib/time';
 import { hostsRoute } from '../router';
 
@@ -16,6 +19,8 @@ export function HostsPage() {
   const refresh = refreshMs(search.refresh ?? DEFAULT_REFRESH);
   const q = useHosts(refresh);
   const [filter, setFilter] = useState('');
+  const admin = isAdmin(useQuery(sessionQuery).data?.user);
+  const [adding, setAdding] = useState(false);
   const hosts = useMemo(() => q.data?.pages.flatMap((p) => p.hosts) ?? [], [q.data]);
   const lastPage = q.data?.pages[q.data.pages.length - 1];
   const warnings = lastPage?.warnings ?? [];
@@ -33,7 +38,14 @@ export function HostsPage() {
           <h1 className="page-title">Hosts</h1>
           <p className="page-subtitle">Every host running the Hostlight agent, with its latest metrics.</p>
         </div>
+        {admin && !adding && (
+          <button type="button" className="button button-primary" onClick={() => setAdding(true)}>
+            <Plus size={14} aria-hidden /> Add host
+          </button>
+        )}
       </div>
+
+      {adding && <AddHostPanel onClose={() => setAdding(false)} />}
 
       {q.isError && !q.data && <ErrorCallout error={q.error} onRetry={() => q.refetch()} title="Could not load hosts" />}
       {q.isError && q.data && <ErrorCallout error={q.error} title="Refresh failed; showing the last loaded data" />}
@@ -43,7 +55,7 @@ export function HostsPage() {
 
       {q.isPending && <HostsSkeleton />}
 
-      {q.isSuccess && hosts.length === 0 && <NoHosts />}
+      {q.isSuccess && hosts.length === 0 && !adding && <NoHosts admin={admin} onAdd={() => setAdding(true)} />}
 
       {hosts.length > 0 && (
         <>
@@ -173,26 +185,23 @@ function HostsSkeleton() {
   );
 }
 
-function NoHosts() {
+function NoHosts({ admin, onAdd }: { admin: boolean; onAdd: () => void }) {
   return (
     <div className="empty" data-testid="no-hosts">
       <ServerOff size={28} aria-hidden />
       <h2>No hosts yet</h2>
       <p>Install the agent on a Linux host and it appears here within a minute.</p>
-      <ol className="steps">
-        <li>
-          Create an enrollment token on the Hostlight server:
-          <code className="code-block">{`docker compose -f deploy/compose/compose.yaml exec server \\
-  /app/hostlight-server enrollment-token create`}</code>
-        </li>
-        <li>
-          On the host, run the agent with the server URL and the token:
-          <code className="code-block">{`sudo HOSTLIGHT_SERVER_URL=https://hostlight.example.com \\
-  HOSTLIGHT_ENROLLMENT_TOKEN=hlet_... hostlight-agent run`}</code>
-        </li>
-      </ol>
+      {admin ? (
+        <p>
+          <button type="button" className="button button-primary" onClick={onAdd}>
+            <Plus size={14} aria-hidden /> Add host
+          </button>
+        </p>
+      ) : (
+        <p>Ask an administrator to add a host: they get a one-line install command from this page.</p>
+      )}
       <p>
-        To run the agent as a systemd service, collect logs, or connect hosts over HTTPS, see the{' '}
+        To collect logs, connect hosts over HTTPS or install without the script, see the{' '}
         <a href="https://github.com/Somama12/hostlight/blob/main/docs/deployment/install.md" target="_blank" rel="noreferrer">
           installation guide
         </a>

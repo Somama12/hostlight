@@ -168,6 +168,21 @@ export interface RetentionSettings {
   storage: { table: string; rows: number; bytes_on_disk: number }[];
 }
 
+/** GET /api/v1/version. `release` is false for development builds (version 0.0.0-dev). */
+export interface VersionInfo {
+  version: string;
+  commit: string | null;
+  release: boolean;
+}
+
+/** Returned once by POST /api/v1/enrollment-tokens. */
+export interface CreatedEnrollmentToken {
+  id: string;
+  token: string;
+  expires_at: string;
+  max_uses: number | null;
+}
+
 /** Returned once by POST /api/v1/ingest-keys. */
 export interface CreatedIngestKey {
   key: IngestKey;

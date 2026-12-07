@@ -24,6 +24,8 @@ import type {
   AuditEventsResponse,
   RetentionSettings,
   CreatedIngestKey,
+  CreatedEnrollmentToken,
+  VersionInfo,
 } from './types';
 
 /**
@@ -131,6 +133,12 @@ export const api = {
     if (params.cursor) q.set('cursor', params.cursor);
     if (params.action) q.set('action', params.action);
     return getJson<AuditEventsResponse>(`/api/v1/audit-events?${q}`, signal);
+  },
+  version(signal?: AbortSignal) {
+    return getJson<VersionInfo>('/api/v1/version', signal);
+  },
+  createEnrollmentToken(body: { ttl_hours: number; max_uses: number; description?: string }) {
+    return request<CreatedEnrollmentToken>('/api/v1/enrollment-tokens', { method: 'POST', body });
   },
   ingestKeys(signal?: AbortSignal) {
     return getJson<IngestKeyListResponse>('/api/v1/ingest-keys', signal);

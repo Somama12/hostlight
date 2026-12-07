@@ -1,27 +1,25 @@
 #!/bin/sh
 # Installs the Hostlight agent on a Linux host, enrolls it and starts it under systemd.
 #
-# No release has been published yet, so build the packages first and install
-# from them (docs/deployment/install.md):
-#   scripts/package-agent.sh 0.1.0 amd64
-#   sudo sh scripts/install-agent.sh --package-dir dist --server https://hostlight.example.com --token hlet_...
-# Once a release exists, the script downloads the packages from it when
-# --package-dir is not given.
+# The dashboard (Hosts > Add host) shows the exact command for your server, e.g.:
+#   curl -fsSL https://raw.githubusercontent.com/Somama12/hostlight/v0.1.0/scripts/install-agent.sh | \
+#     sudo sh -s -- --server https://hostlight.example.com --token hlet_...
 #
 # Options:
 #   --server URL        Hostlight server URL (required)
 #   --token TOKEN       enrollment token (required on first install; or HOSTLIGHT_ENROLLMENT_TOKEN)
 #   --version V         agent version (default: the version this script was released with)
 #   --package-dir DIR   install from local packages (scripts/package-agent.sh output)
-#   --base-url URL      download location (default: the GitHub release of --version;
-#                       none is published yet)
+#   --base-url URL      download location (default: the GitHub release of --version)
 #   --insecure          allow an http:// server URL (local testing only)
 #   --no-start          install and configure, but do not start the service
+#   --skip-server-check do not check that the server answers before installing
 #
 # Picks the .deb (Debian, Ubuntu), .rpm (RHEL, Fedora, Rocky, Alma, SUSE) or the
 # tarball (other distributions), verifies it against SHA256SUMS, writes
 # /etc/hostlight/agent.yaml and the token file, then enables the service and
-# waits until the agent has enrolled.
+# waits until the agent has enrolled. The token is never printed or logged; the
+# token file is deleted once the agent has its own key.
 set -eu
 
 VERSION="0.1.0"
@@ -31,6 +29,7 @@ pkg_dir=""
 base_url=""
 insecure=false
 start=true
+check_server=true
 
 die() { echo "install-agent: $*" >&2; exit 1; }
 say() { echo "==> $*"; }
@@ -44,6 +43,7 @@ while [ $# -gt 0 ]; do
         --base-url) base_url="${2:-}"; shift 2 ;;
         --insecure) insecure=true; shift ;;
         --no-start) start=false; shift ;;
+        --skip-server-check) check_server=false; shift ;;
         -h|--help) sed -n '/^set -eu/q; 2,$p' "$0"; exit 0 ;;
         *) die "unknown option $1 (see --help)" ;;
     esac
@@ -57,8 +57,31 @@ case "${server}" in
     http://*) [ "${insecure}" = true ] || die "refusing plain http:// without --insecure (use TLS in production)" ;;
     *) die "--server must start with https://" ;;
 esac
+server="${server%/}"
 if [ -z "${token}" ] && [ ! -s /var/lib/hostlight/credentials.json ]; then
-    die "--token is required (create one with: hostlight-server enrollment-token create)"
+    die "--token is required (in the dashboard: Hosts > Add host)"
+fi
+case "${token}" in
+    ""|hlet_*) ;;
+    *) die "--token does not look like an enrollment token (they start with hlet_); copy it again from Hosts > Add host" ;;
+esac
+command -v systemctl >/dev/null 2>&1 || [ "${start}" = false ] || echo "warning: systemctl not found; the agent will be installed but not started" >&2
+
+if ! command -v curl >/dev/null 2>&1; then
+    [ -n "${pkg_dir}" ] || die "curl is required to download the agent (or use --package-dir)"
+    [ "${check_server}" = false ] || echo "warning: curl not found; skipping the server check" >&2
+    check_server=false
+fi
+if [ "${check_server}" = true ]; then
+    say "Checking that ${server} answers"
+    # Same TLS verification as the agent: a certificate problem shows up here, before anything is installed.
+    if ! curl -fsS -o /dev/null --retry 3 --retry-delay 2 --retry-connrefused --connect-timeout 10 --max-time 30 "${server}/healthz" 2>"${TMPDIR:-/tmp}/hostlight-check.$$"; then
+        reason="$(tail -n1 "${TMPDIR:-/tmp}/hostlight-check.$$" 2>/dev/null)"
+        rm -f "${TMPDIR:-/tmp}/hostlight-check.$$"
+        die "cannot reach the Hostlight server at ${server}/healthz (${reason:-no answer}). Nothing was installed.
+  Check the URL, DNS, firewalls and the server's TLS certificate, or use --skip-server-check to install anyway."
+    fi
+    rm -f "${TMPDIR:-/tmp}/hostlight-check.$$"
 fi
 
 case "$(uname -m)" in
@@ -84,11 +107,15 @@ else
     [ -n "${base_url}" ] || base_url="https://github.com/Somama12/hostlight/releases/download/v${VERSION}"
     command -v curl >/dev/null 2>&1 || die "curl is required to download the agent"
     say "Downloading ${file}"
-    curl -fsSL --proto '=https' -o "${tmp}/${file}" "${base_url}/${file}" || die "download failed: ${base_url}/${file} (no release published yet? build packages with scripts/package-agent.sh and use --package-dir)"
-    curl -fsSL --proto '=https' -o "${tmp}/SHA256SUMS" "${base_url}/SHA256SUMS" || die "download failed: ${base_url}/SHA256SUMS"
+    curl -fsSL --proto '=https' --retry 3 --retry-delay 2 --connect-timeout 15 -o "${tmp}/${file}" "${base_url}/${file}" \
+        || die "download failed: ${base_url}/${file} (check the version and that this host can reach github.com)"
+    curl -fsSL --proto '=https' --retry 3 --retry-delay 2 --connect-timeout 15 -o "${tmp}/SHA256SUMS" "${base_url}/SHA256SUMS" \
+        || die "download failed: ${base_url}/SHA256SUMS"
 fi
 say "Verifying checksum"
-(cd "${tmp}" && grep " ${file}\$" SHA256SUMS | sha256sum -c - >/dev/null) || die "checksum mismatch for ${file}"
+(cd "${tmp}" && grep " ${file}\$" SHA256SUMS | sha256sum -c - >/dev/null 2>&1) \
+    || die "checksum mismatch for ${file}: the download is corrupt or was tampered with. Nothing was installed."
+say "Checksum verified (SHA-256)"
 
 say "Installing ${file}"
 case "${kind}" in
@@ -141,16 +168,29 @@ fi
 say "Starting hostlight-agent"
 systemctl daemon-reload
 systemctl enable hostlight-agent >/dev/null 2>&1
+since="$(date '+%Y-%m-%d %H:%M:%S')"
 systemctl restart hostlight-agent
+if [ -s /var/lib/hostlight/credentials.json ] && [ -z "${token}" ]; then
+    say "Running with its existing enrollment. The host keeps its identity in Hostlight."
+    exit 0
+fi
 i=0
 while [ ! -s /var/lib/hostlight/credentials.json ]; do
     i=$((i + 1))
-    if [ "${i}" -gt 30 ]; then
-        journalctl -u hostlight-agent -n 20 --no-pager >&2 || true
-        die "the agent did not enroll within 30 s (see the log above)"
+    # The server answered 401: the token is wrong, expired, used up or revoked. Retrying cannot fix that.
+    if journalctl -u hostlight-agent --since "${since}" -o cat --no-pager 2>/dev/null | grep -qi 'unauthorized'; then
+        systemctl disable --now hostlight-agent >/dev/null 2>&1 || true
+        rm -f /etc/hostlight/enrollment-token
+        die "the server rejected the enrollment token: it is mistyped, expired, used up or revoked.
+  Create a new one (dashboard: Hosts > Add host) and run the command again. The agent is installed but stopped."
+    fi
+    if [ "${i}" -gt 60 ]; then
+        journalctl -u hostlight-agent --since "${since}" -n 15 -o cat --no-pager >&2 || true
+        die "the agent has not enrolled after 60 s (see its log above). It keeps retrying in the background:
+  follow it with: journalctl -u hostlight-agent -f"
     fi
     sleep 1
 done
 # The token is single-purpose; the agent now authenticates with its own key.
 rm -f /etc/hostlight/enrollment-token
-say "Enrolled and running. The host appears in Hostlight within a minute."
+say "Enrolled and running ($(/usr/bin/hostlight-agent version 2>/dev/null | cut -d' ' -f2 || echo agent)). The host appears in Hostlight within a minute."

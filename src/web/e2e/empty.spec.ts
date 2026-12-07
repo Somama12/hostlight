@@ -70,10 +70,15 @@ test('sign-in rejects a wrong password, then signs in and returns to the request
   expect(replay.status()).toBe(401);
 });
 
-test('a fresh install explains how to add the first host', async ({ page }) => {
+test('a fresh install gives an admin the command to add the first host', async ({ page }) => {
   await signIn(page);
   await page.goto('/');
   await expect(page).toHaveURL(/\/hosts$/);
   await expect(page.getByTestId('no-hosts')).toContainText('No hosts yet');
-  await expect(page.getByTestId('no-hosts')).toContainText('enrollment-token create');
+  await page.getByTestId('no-hosts').getByRole('button', { name: 'Add host' }).click();
+  await page.getByRole('button', { name: 'Create install command' }).click();
+  const command = page.getByTestId('agent-install-command');
+  await expect(command).toContainText('/scripts/install-agent.sh');
+  await expect(command).toContainText(/--token hlet_[A-Za-z0-9_-]+/);
+  await expect(page.getByTestId('server-version')).toContainText('Hostlight');
 });
