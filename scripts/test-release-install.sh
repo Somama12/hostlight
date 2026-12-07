@@ -250,7 +250,7 @@ pass "hostlight uninstall removes the service, containers and files, and keeps t
 installer --artifact-dir "${dist}" >"${work}/reinstall.log" 2>&1 || { cat "${work}/reinstall.log"; fail "reinstall failed"; }
 grep -q "reused" "${work}/reinstall.log" || fail "reinstall did not say it reuses the data"
 sign_in || fail "the admin account is gone after reinstalling"
-wait_for 120 "the host to be online after reinstalling" host_online
+wait_for 180 "the host to be online after reinstalling" host_online
 pass "Reinstalling after uninstall reuses settings and data: same admin, same host, agent reconnects"
 
 hostlight uninstall --purge --yes >/dev/null 2>&1 || fail "uninstall --purge failed"

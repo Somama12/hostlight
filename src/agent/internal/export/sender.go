@@ -49,7 +49,7 @@ type Sender struct {
 	Stats     *Stats
 
 	BaseDelay time.Duration // default 1 s
-	MaxDelay  time.Duration // default 5 min
+	MaxDelay  time.Duration // default 1 min, so hosts come back soon after a server outage
 	// ServerErrorRetry is how long one batch is retried while the server answers
 	// 500 Internal Server Error (default 15 min). OTLP treats 500 as permanent, but a
 	// server whose database is briefly down may answer it, and dropping the batch
@@ -132,7 +132,7 @@ func (s *Sender) defaults() {
 		s.BaseDelay = time.Second
 	}
 	if s.MaxDelay == 0 {
-		s.MaxDelay = 5 * time.Minute
+		s.MaxDelay = time.Minute
 	}
 	if s.ServerErrorRetry == 0 {
 		s.ServerErrorRetry = 15 * time.Minute

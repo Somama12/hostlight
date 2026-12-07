@@ -234,10 +234,18 @@ jobs:
           docker compose -f deploy/compose/compose.yaml logs --no-color --tail 200
 
   installer:
-    name: Server installer (install, agent, upgrade, uninstall)
-    runs-on: ubuntu-24.04
+    name: Server installer (${{ matrix.os }}${{ matrix.remove_docker && ', installs Docker' || '' }})
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     needs: [agent, server]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            remove_docker: false
+          - os: ubuntu-22.04
+            remove_docker: true
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -255,4 +263,6 @@ jobs:
           scripts/package-server.sh 0.0.0-ci "${image}"
           docker image rm "${image}"
       - name: Install, add a host, upgrade, uninstall and reinstall (scripts/test-release-install.sh)
+        env:
+          REMOVE_DOCKER: ${{ matrix.remove_docker && '1' || '0' }}
         run: sudo -E env "IMAGE_ARCHIVE=${RUNNER_TEMP}/server-image.tar" "REPORT=${GITHUB_STEP_SUMMARY}" scripts/test-release-install.sh dist
