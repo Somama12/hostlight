@@ -27,6 +27,10 @@ public sealed record SeriesResult(string Metric, string Unit, string Kind, IRead
 /// nothing is averaged across a gap. Rates of series in one group are summed.</item>
 /// <item>Delta counters: sum of the bucket divided by the step (per-second rate).</item>
 /// </list>
+/// When series are summed, a series whose data ends in a bucket and another of the same group whose data starts
+/// in that bucket after the first one's last sample are one series that was replaced (an agent restarted with
+/// different labels, so its series identity changed): only the newer one counts, so the line does not double
+/// for that bucket. Series that continue into neighbouring buckets are always summed.
 /// </summary>
 public static class SeriesMath
 {
@@ -57,10 +61,12 @@ public static class SeriesMath
 
         // Per-series values on the grid.
         var perSeries = new Dictionary<ulong, double?[]>();
+        var spans = new Dictionary<ulong, (long First, long Last)[]>();
         foreach (var g in buckets.Where(b => byId.ContainsKey(b.SeriesId)).GroupBy(b => b.SeriesId))
         {
             var meta = byId[g.Key];
             var values = new double?[n];
+            var span = new (long First, long Last)[n];
             BucketStats? prev = null;
             long prevIdx = long.MinValue;
             foreach (var b in g.OrderBy(b => b.BucketMs))
@@ -104,13 +110,15 @@ public static class SeriesMath
                 if (idx >= 0 && v is { } x && double.IsFinite(x))
                 {
                     values[idx] = x;
+                    span[idx] = (b.FirstTsMs, b.LastTsMs);
                 }
             }
             perSeries[g.Key] = values;
+            spans[g.Key] = span;
         }
 
         // Group series by metric + requested labels.
-        var groups = new SortedDictionary<string, (SeriesMeta First, Dictionary<string, string> Labels, List<double?[]> Members)>(StringComparer.Ordinal);
+        var groups = new SortedDictionary<string, (SeriesMeta First, Dictionary<string, string> Labels, List<ulong> Members)>(StringComparer.Ordinal);
         foreach (var (id, values) in perSeries)
         {
             var meta = byId[id];
@@ -125,7 +133,7 @@ public static class SeriesMath
                 entry = (meta, labels, []);
                 groups[groupKey] = entry;
             }
-            entry.Members.Add(values);
+            entry.Members.Add(id);
         }
 
         var result = new List<SeriesResult>();
@@ -137,20 +145,25 @@ public static class SeriesMath
             }
             var combined = new double?[n];
             var average = !IsRate(first.Type) && first.Type == "gauge";
+            var cells = new List<Cell>();
+            var bounds = members.ToDictionary(id => id, id =>
+                (First: Array.FindIndex(perSeries[id], v => v.HasValue), Last: Array.FindLastIndex(perSeries[id], v => v.HasValue)));
             for (var i = 0; i < n; i++)
             {
                 double sum = 0, min = double.MaxValue, max = double.MinValue;
                 var count = 0;
-                foreach (var m in members)
+                cells.Clear();
+                foreach (var id in members)
                 {
-                    if (m[i] is { } x)
+                    if (perSeries[id][i] is { } x)
                     {
-                        sum += x;
                         min = Math.Min(min, x);
                         max = Math.Max(max, x);
+                        cells.Add(new Cell(x, spans[id][i].First, spans[id][i].Last, bounds[id].First == i, bounds[id].Last == i));
                         count++;
                     }
                 }
+                sum = average ? cells.Sum(c => c.V) : SumOfSuccessions(cells);
                 if (count == 0)
                 {
                     continue;
@@ -172,6 +185,35 @@ public static class SeriesMath
         }
         return (result, false);
     }
+
+    /// <summary>
+    /// Sums values of one bucket, treating a cell that starts after another ended as its replacement
+    /// (the later value wins) rather than as a separate series.
+    /// </summary>
+    internal static double SumOfSuccessions(List<Cell> cells)
+    {
+        if (cells.Count < 2)
+        {
+            return cells.Count == 0 ? 0 : cells[0].V;
+        }
+        var chains = new List<Cell>();
+        foreach (var c in cells.OrderBy(c => c.First).ThenBy(c => c.Last))
+        {
+            var j = c.StartsHere ? chains.FindIndex(ch => ch.EndsHere && ch.Last < c.First) : -1;
+            if (j >= 0)
+            {
+                chains[j] = c;
+            }
+            else
+            {
+                chains.Add(c);
+            }
+        }
+        return chains.Sum(ch => ch.V);
+    }
+
+    /// <summary>One series' value in one bucket, with the time span of its samples there.</summary>
+    internal readonly record struct Cell(double V, long First, long Last, bool StartsHere, bool EndsHere);
 
     private static long Floor(long a, long b) => a >= 0 ? a / b : -((-a + b - 1) / b);
 }

@@ -200,6 +200,37 @@ public class SeriesMathTests
         var metas = new[] { Meta(1, "c", "counter") };
         Assert.Empty(SeriesMath.Build(Window, metas, [Counter(1, -30, 5, -5)], [], Aggregation.Avg, 50).Series);
     }
+
+    private static BucketStats Sample(ulong id, int bucketSec, double v, int firstSec, int lastSec) =>
+        new(id, Ms(bucketSec), v, v, v, v, v, Ms(lastSec), v, Ms(firstSec));
+
+    [Fact]
+    public void A_replaced_series_is_not_counted_twice_in_the_bucket_where_it_changed()
+    {
+        // The agent restarted at 0:37 with new labels: series 1 stops, series 2 continues the same memory figure.
+        var metas = new[] { Meta(1, "system.memory.usage", "updown"), Meta(2, "system.memory.usage", "updown") };
+        var buckets = new[]
+        {
+            Sample(1, 0, 10, 0, 25), Sample(1, 30, 10, 30, 35),
+            Sample(2, 30, 12, 40, 55), Sample(2, 60, 12, 60, 85), Sample(2, 90, 12, 90, 115),
+        };
+        var s = Assert.Single(SeriesMath.Build(Window, metas, buckets, [], Aggregation.Avg, 50).Series);
+        Assert.Equal(new double?[] { 10, 12, 12, 12 }, s.Values);
+    }
+
+    [Fact]
+    public void Series_that_continue_are_summed_even_when_their_samples_do_not_overlap_in_a_bucket()
+    {
+        // Two hosts scraped once per bucket at different moments.
+        var metas = new[] { Meta(1, "system.memory.usage", "updown"), Meta(2, "system.memory.usage", "updown") };
+        var buckets = Enumerable.Range(0, 4).SelectMany(i => new[]
+        {
+            Sample(1, i * 30, 10, i * 30 + 5, i * 30 + 5),
+            Sample(2, i * 30, 12, i * 30 + 20, i * 30 + 20),
+        });
+        var s = Assert.Single(SeriesMath.Build(Window, metas, buckets, [], Aggregation.Avg, 50).Series);
+        Assert.Equal(new double?[] { 22, 22, 22, 22 }, s.Values);
+    }
 }
 
 public class HostSummaryTests
