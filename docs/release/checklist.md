@@ -35,6 +35,7 @@ public without the maintainer's go-ahead.
 
 - [ ] The **maintainer** approves the release.
 - [ ] Tag `main`: `git tag -a v<version> -m "Hostlight <version>" && git push origin v<version>`.
+  Without git access, run the Release workflow by hand on `main` with **release** ticked instead: it tags the tested commit itself after every check passes.
 - [ ] The **Release** workflow:
   - runs the CI suite and the secret scan again
   - pushes `ghcr.io/somama12/hostlight-server:<version>` for amd64 and arm64
