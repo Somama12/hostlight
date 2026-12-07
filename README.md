@@ -7,7 +7,7 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
-  <img alt="Status: pre-release" src="https://img.shields.io/badge/status-pre--release-orange">
+  <a href="https://github.com/Somama12/hostlight/releases"><img alt="Release" src="https://img.shields.io/github/v/release/Somama12/hostlight?label=release"></a>
   <img alt="Server: .NET 10" src="https://img.shields.io/badge/server-.NET%2010-512bd4">
   <img alt="Agent: Go" src="https://img.shields.io/badge/agent-Go-00add8">
   <img alt="Ingestion: OTLP" src="https://img.shields.io/badge/ingestion-OpenTelemetry%20OTLP-425cc7">
@@ -35,19 +35,19 @@ run (or pay for) a large monitoring platform:
 
 * **One small machine.** One application server plus ClickHouse and PostgreSQL,
   started with Docker Compose. The whole stack is sized for 2 vCPU and 4 GB RAM.
-* **Working in minutes.** Start the server, create an admin, run one command per
-  host. Five useful alert rules exist from the start.
+* **One command to install.** One command installs the server, and the
+  dashboard gives you one command per host. Five useful alert rules exist from
+  the start.
 * **Standards, not lock-in.** Everything arrives over OpenTelemetry (OTLP). Use
   the Hostlight agent, or send metrics and logs from any OpenTelemetry SDK or
   Collector with an API key.
 * **Nothing held back.** Apache-2.0, no enterprise edition, no telemetry back to
   us. Roles, audit log and API keys are in the open-source core.
 
-> **Status: pre-release.** Hostlight works end to end and is tested in CI on
-> every change, but v0.1 has not been released yet: you build the server image
-> and agent packages from this repository. See
-> [known limitations](docs/release/v0.1-known-limitations.md) before using it
-> for anything important.
+> **Status: first release (v0.1.0).** Hostlight works end to end and CI tests
+> it on every change, including installing it on clean VMs. It is young
+> software: read the [known limitations](docs/release/v0.1-known-limitations.md)
+> before you use it for anything important.
 
 ## Features
 
@@ -118,91 +118,85 @@ Details: [architecture](docs/architecture/README.md) and the
 
 ## Quick start
 
-You need a Linux machine with **Docker Engine 24+ and Compose v2** (2 vCPU and
-4 GB RAM is enough for a small fleet) and **Go 1.26+** to build the agent until
-packages are published (an older Go downloads 1.26 by itself unless
-`GOTOOLCHAIN=local` is set).
+You need a Linux server with systemd (amd64 or arm64), 2 vCPU, 4 GB RAM and
+20 GB of disk. Docker is installed for you if it is missing.
 
-The Compose project is named `hostlight`. If this machine already runs a
-Hostlight stack you want to keep separate, add `-p <another-name>` to every
-`docker compose` command below and set `HOSTLIGHT_BIND` in
-`deploy/compose/.env` to another local address (for example `127.0.0.2`).
-
-### 1. Start the server
+### 1. Install the server
 
 ```bash
-git clone https://github.com/Somama12/hostlight.git && cd hostlight
-./scripts/dev-env.sh                                       # random passwords and keys in deploy/compose/.env
-docker compose -f deploy/compose/compose.yaml up -d --build --wait
+curl -fsSL https://raw.githubusercontent.com/Somama12/hostlight/v0.1.0/scripts/install-server.sh | sudo bash
 ```
 
-The first build takes a few minutes. When the command returns, three containers
-are healthy.
+The installer:
+
+* checks the machine
+* downloads the v0.1.0 release and verifies its SHA-256 checksum
+* generates the database passwords and keys
+* starts Hostlight as a systemd service that is enabled at boot
+* prints the dashboard address and a one-time setup code
+
+To read the script first, download it, read it, then run
+`sudo bash install-server.sh`.
 
 ### 2. Create the administrator
 
+Hostlight listens on `127.0.0.1:8080`. From your computer, forward the port
+with `ssh -L 8080:127.0.0.1:8080 you@your-server` and open
+<http://127.0.0.1:8080>. Enter the setup code, then choose a user name and
+password.
+
+### 3. Add a monitored server
+
+In the dashboard, open **Hosts > Add host** and copy the command it shows. Run
+it on each Linux host you want to watch:
+
 ```bash
-docker compose -f deploy/compose/compose.yaml logs server | grep "setup code"
+curl -fsSL https://raw.githubusercontent.com/Somama12/hostlight/v0.1.0/scripts/install-agent.sh | \
+  sudo sh -s -- --server https://hostlight.example.com --token hlet_...
 ```
 
-Open <http://127.0.0.1:8080>, enter the code, and choose a user name and a
-password (12 characters or more).
+The host appears within a minute, with live charts. Agents on other machines
+connect over HTTPS, so put a reverse proxy such as Caddy in front of port 8080
+first ([how](docs/deployment/install.md#3-put-https-in-front-of-the-server)).
 
-### 3. Watch this machine
+### Manage it
 
 ```bash
-TOKEN=$(docker compose -f deploy/compose/compose.yaml exec -T server \
-  /app/hostlight-server enrollment-token create --ttl 1h --max-uses 1)
-cd src/agent && CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o hostlight-agent ./cmd/hostlight-agent
-HOSTLIGHT_SERVER_URL=http://127.0.0.1:8080 HOSTLIGHT_INSECURE=true \
-HOSTLIGHT_ENROLLMENT_TOKEN=$TOKEN HOSTLIGHT_STATE_DIR=/tmp/hostlight-agent \
-HOSTLIGHT_LOG_FILES='/var/log/*.log' ./hostlight-agent run
+sudo hostlight status       # is everything running?
+sudo hostlight backup       # back up data and settings
+sudo hostlight upgrade      # move to the newest release (backs up first)
+sudo hostlight uninstall    # remove it (keeps data unless --purge)
 ```
-
-Within a minute the host appears on the **Hosts** page with live charts. The
-agent follows the `/var/log/*.log` files your user can read from their current
-end, so lines written from now on appear on the **Logs** page (set
-`start_at: beginning` to read existing lines, see the
-[logs guide](docs/guides/logs.md)). Stop the agent with Ctrl+C.
-
-The agent's identity comes from the machine ID: enrolling the same machine
-again (for example installing the package after this trial) replaces this
-agent's key, so stop the trial agent first.
-
-That is a local trial. For real hosts (HTTPS, packages, systemd), follow the
-[installation guide](docs/deployment/install.md).
 
 ## Installation
 
-| Step | Guide |
-|---|---|
-| Requirements, server, first admin | [Install: 1 and 2](docs/deployment/install.md#1-start-the-server) |
-| HTTPS reverse proxy (needed before other machines connect) | [Install: 3](docs/deployment/install.md#3-put-https-in-front-of-the-server) |
-| Agent packages and `install-agent.sh` on each host | [Install: 4](docs/deployment/install.md#4-install-the-agent) |
-| Log collection | [Install: 5](docs/deployment/install.md#5-collect-logs) |
-| Notifications | [Install: 6](docs/deployment/install.md#6-set-up-notifications) |
-| Upgrading | [Install: upgrading](docs/deployment/install.md#upgrading) |
+The [installation guide](docs/deployment/install.md) has every detail:
 
-**Docker Compose** is the supported deployment ([ADR-006](docs/architecture/decisions.md#adr-006-docker-compose-is-the-supported-deployment)): one server, one
-ClickHouse, one PostgreSQL on a single machine. Kubernetes and Helm are not
-supported yet.
+| Topic | Guide |
+|---|---|
+| Requirements, and which distributions are tested | [Requirements](docs/deployment/install.md#requirements) |
+| What the server installer does, and its options | [Install the server](docs/deployment/install.md#1-install-the-server) |
+| HTTPS reverse proxy (needed before other machines connect) | [Put HTTPS in front](docs/deployment/install.md#3-put-https-in-front-of-the-server) |
+| Adding hosts, the agent installer, removing an agent | [Add hosts](docs/deployment/install.md#4-add-hosts) |
+| Log collection and notifications | [Collect logs](docs/deployment/install.md#5-collect-logs), [notifications](docs/deployment/install.md#6-set-up-notifications) |
+| Upgrading, rolling back, uninstalling | [Upgrading](docs/deployment/install.md#upgrading), [uninstalling](docs/deployment/install.md#uninstalling) |
+| Building from source | [Install from source](docs/deployment/install.md#install-from-source) |
+
+**Docker Compose** is the supported deployment ([ADR-006](docs/architecture/decisions.md#adr-006-docker-compose-is-the-supported-deployment)):
+one server, one ClickHouse and one PostgreSQL on a single machine. Kubernetes
+and Helm are not supported yet.
+
+Each release has the server bundle, the agent packages (`.deb`, `.rpm` and a
+tarball, for amd64 and arm64), both install scripts and `SHA256SUMS`. The
+server image is `ghcr.io/somama12/hostlight-server`. The installers verify
+every download against `SHA256SUMS`. Release files are not signed yet.
 
 ### Linux agent
 
-The agent runs on any Linux with systemd (amd64, arm64). Install it with the
-packages and `install-agent.sh`:
-
-```bash
-scripts/package-agent.sh 0.1.0 amd64                     # on a build machine: dist/*.deb, *.rpm, *.tar.gz, SHA256SUMS
-sudo sh install-agent.sh --package-dir ./dist \
-  --server https://hostlight.example.com --token hlet_...  # on each host
-```
-
-Configuration lives in `/etc/hostlight/agent.yaml`:
+The agent's configuration lives in `/etc/hostlight/agent.yaml`:
 
 ```yaml
 server_url: https://hostlight.example.com
-enrollment_token_file: /etc/hostlight/enrollment-token   # used once, then the agent has its own key
 labels:
   deployment.environment.name: production
 logs:
@@ -218,11 +212,12 @@ anything. All options: [configuration reference](docs/deployment/configuration.m
 
 ## Configuration
 
-Server settings go in `deploy/compose/.env`. The most important ones:
+Server settings go in `/etc/hostlight/server.env`; apply them with
+`sudo systemctl restart hostlight`. The most important ones:
 
 | Variable | Purpose |
 |---|---|
-| `HOSTLIGHT_SECRET_KEY` | Encrypts notification channel settings. Generated by `dev-env.sh`; back it up. |
+| `HOSTLIGHT_SECRET_KEY` | Encrypts notification channel settings. Generated by the installer; back it up. |
 | `HOSTLIGHT_PUBLIC_URL` | Dashboard URL for links in notifications |
 | `HOSTLIGHT_SECURE_COOKIE`, `HOSTLIGHT_TRUSTED_PROXIES` | Settings for running behind a TLS reverse proxy |
 | `SMTP_HOST`, `SMTP_FROM`, `SMTP_USER`, `SMTP_PASSWORD` | Email notifications |
@@ -292,12 +287,12 @@ described in [SECURITY.md](SECURITY.md).
 ## Backup and restore
 
 ```bash
-scripts/backup.sh /var/backups/hostlight/$(date +%F)     # PostgreSQL, ClickHouse and the .env, while running
-scripts/restore.sh /var/backups/hostlight/2026-12-07     # same or new machine
+sudo hostlight backup                                   # PostgreSQL, ClickHouse and server.env, while running
+sudo hostlight restore /var/backups/hostlight/<backup>  # same or new machine
 ```
 
-A backup includes `deploy/compose/.env`, which holds the database passwords and
-the channel encryption key: store backups like credentials. See
+A backup includes `server.env`, which holds the database passwords and the
+channel encryption key: store backups like credentials. See
 [backup and restore](docs/deployment/backup-restore.md).
 
 ## Troubleshooting
@@ -305,7 +300,7 @@ the channel encryption key: store backups like credentials. See
 The most common problems (build behind a corporate proxy, ClickHouse open-file
 limit, hosts stuck in Pending, missing logs, notifications not arriving) and
 their fixes are in [troubleshooting](docs/troubleshooting.md). Start with
-`docker compose -f deploy/compose/compose.yaml logs server` and
+`sudo hostlight status`, `sudo hostlight logs server` and
 `journalctl -u hostlight-agent`; every error in the UI shows a correlation id
 you can search for in the server log.
 
@@ -321,34 +316,40 @@ cd src/web && npm ci && npm test && npm run dev                   # web UI on :5
 
 CI runs on every pull request: Go, .NET unit and integration tests (real
 PostgreSQL and ClickHouse), web unit tests, an end-to-end run with a real agent
-and Playwright in Chromium, Firefox and WebKit, an install test on a clean VM
-with systemd, package installs on five distributions, backup and restore,
+and Playwright in Chromium, Firefox and WebKit, the server installer's whole
+lifecycle on a clean VM (install, add a host, upgrade, rollback, uninstall,
+reinstall), package installs on five distributions, backup and restore,
 vulnerability scans and a secret scan. See the
 [development guide](docs/development/README.md) and
 [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Roadmap
 
-**Available today** (in this repository, not yet released): the Linux agent
-and host metrics, logs with search and live tail, alerting by email, Slack,
-Microsoft Teams and webhooks, accounts with admin and viewer roles, API keys
-for OpenTelemetry senders, an audit log, agent packages, and backup and
-restore. See the [known limitations](docs/release/v0.1-known-limitations.md).
+**Available in v0.1.0:**
+
+* the Linux agent and host metrics
+* logs with search and live tail
+* alerting by email, Slack, Microsoft Teams and webhooks
+* accounts with admin and viewer roles, API keys for OpenTelemetry senders, and an audit log
+* one-command install, upgrade and uninstall
+* backup and restore
+
+See the [known limitations](docs/release/v0.1-known-limitations.md).
 
 **Planned** (none of this exists yet; order and scope may change):
 
-* **First stable release:** published performance benchmarks on a 2 vCPU /
-  4 GB VM, then v0.1 with prebuilt server images and agent packages.
+* **Performance benchmarks:** published, measured figures on a 2 vCPU / 4 GB
+  VM. The benchmark suite is in [`bench/`](bench/README.md); no figures are
+  claimed until it has run.
 * **Distributed tracing:** trace ingestion over OTLP, trace search and views,
   and service maps.
 * **Access control:** OIDC single sign-on and more granular roles and
   permissions.
 * **Ingestion limits:** rate limits and usage quotas per key and per source.
-* **More platforms:** Windows and macOS agents.
-* **Supply chain:** signed releases and a software bill of materials (SBOM).
-
-Ideas and requests are welcome as
-[feature requests](https://github.com/Somama12/hostlight/issues/new/choose).
+* **More platforms:** Windows and macOS agents, and tested arm64 and
+  non-Ubuntu servers.
+* **Supply chain:** signed release artifacts and a software bill of materials
+  (SBOM). v0.1.0 ships SHA-256 checksums only.
 
 ## License and project
 
