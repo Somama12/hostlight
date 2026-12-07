@@ -11,8 +11,8 @@ Last updated: 2026-12-06 (M5)
 | | |
 |---|---|
 | Project stage | Building the MVP |
-| Current milestone | M5 (v0.1 release readiness): security fixes, packages, installer, backup and restore done; benchmarks paused; ADR-018 proposed |
-| Overall status | Agent to dashboard works end to end behind sign-in, with alert rules on host metrics, notifications by email, Slack, Teams and webhook, silences and alert history, and log collection from files and journald with search and live tail; ADR-013 to ADR-017 accepted, ADR-018 proposed |
+| Current milestone | M5 (v0.1 release readiness): security fixes, packages, installer, backup and restore done; benchmarks paused; ADR-018 accepted |
+| Overall status | Agent to dashboard works end to end behind sign-in, with alert rules on host metrics, notifications by email, Slack, Teams and webhook, silences and alert history, and log collection from files and journald with search and live tail; ADR-013 to ADR-018 accepted |
 | Code written | Go agent (`src/agent`), ASP.NET Core server (`src/server`) with Query module and user accounts, alerting module (`Hostlight.Alerting`), log ingestion, search and live tail, React dashboard (`src/web`), tests (`tests/server`, Go and web tests next to code, Playwright in `src/web/e2e`), Compose stack, server image with UI, CI |
 | Published | <https://github.com/Somama12/hostlight> (private since 2026-12-06, at the maintainer's request) |
 
@@ -39,8 +39,7 @@ Last updated: 2026-12-06 (M5)
 
 ### Open items
 
-1. **Code of Conduct contact:** pending until the maintainer provides one.
-   `CODE_OF_CONDUCT.md` keeps a clearly marked placeholder. Do not invent one.
+1. **Code of Conduct contact:** set to `somamasiddiqui11@gmail.com` by the maintainer (2026-12-07).
 2. **Trademark registers:** USPTO/EUIPO/UKIPO searches for "Hostlight" not yet
    done (not reachable from the build environment). Maintainer to run before
    investing in branding.
@@ -54,7 +53,7 @@ Last updated: 2026-12-06 (M5)
    for webhook targets and repeat notifications done in M5. Still missing:
    grouping of several alerts into one message. Back up `HOSTLIGHT_SECRET_KEY`:
    without it, stored channel secrets cannot be decrypted.
-8. **Logs (M3):** ADR-018 proposed, needs the maintainer's review. Still missing:
+8. **Logs (M3):** ADR-018 accepted (2026-12-07). Still missing:
    a load test on the target VM (retention in the UI, JSON line parsing and
    log-search alerts built in M5).
 
@@ -79,7 +78,7 @@ Last updated: 2026-12-06 (M5)
 - [x] Context files created and updated to the approved decisions
 - [x] Documentation structure created (`docs/`)
 - [x] Repository configuration prepared locally: README, LICENSE (Apache-2.0),
-      CONTRIBUTING, CODE_OF_CONDUCT (contact pending), SECURITY, .gitignore,
+      CONTRIBUTING, CODE_OF_CONDUCT, SECURITY, .gitignore,
       .editorconfig, .gitattributes, issue templates, PR template, CI workflow,
       Dependabot, repository settings guide
 - [x] Docker Compose development stack (ClickHouse 26.8 LTS + PostgreSQL 18)
@@ -285,7 +284,7 @@ All results from runs on 2026-12-06 in the cloud workspace (Ubuntu 24.04,
 ## M3 - Log management
 
 Status: built and verified on 2026-12-06 (cloud workspace, Ubuntu 24.04, 4 vCPU);
-ADR-018 **proposed**, waiting for the maintainer's review.
+ADR-018 **accepted** by the maintainer on 2026-12-07.
 
 - [x] OTLP logs receiver: `POST /v1/logs` (protobuf and JSON) and gRPC
       `LogsService/Export`, agent token required, partial success for records
@@ -441,8 +440,8 @@ Status: in progress (2026-12-06). Benchmarks paused at the maintainer's request
       to the search in notifications). Tests: 1 integration (fires, resolves,
       host scope, validation), 2 web.
 - [ ] Performance tests against targets on the 2 vCPU / 4 GB VM (paused)
-- [ ] Code of Conduct contact (maintainer)
-- [ ] ADR-018 review (maintainer)
+- [x] Code of Conduct contact (maintainer, 2026-12-07)
+- [x] ADR-018 review: accepted (maintainer, 2026-12-07)
 
 ## M6 - Tracing and APM
 
@@ -472,3 +471,5 @@ Status: in progress (2026-12-06). Benchmarks paused at the maintainer's request
 - 2026-12-06: M3 logs built and verified: file and journald collection, search, live tail (ADR-018 proposed).
 - 2026-12-06: M5 release readiness: security fixes merged (PR #15), packages, installer, backup and
   restore, docs; benchmark suite built, runs paused. API keys for OpenTelemetry SDKs and Collectors. Audit log. Log retention in the UI. JSON log parsing. Repeat notifications. Log-search alerts.
+- 2026-12-06: Firefox and WebKit cross-browser e2e pass merged (PR #18).
+- 2026-12-07: Maintainer set the Code of Conduct contact and accepted ADR-018; benchmarks stay paused.

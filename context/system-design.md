@@ -1028,7 +1028,7 @@ ClickHouse replication/sharding.
 
 ### ADR-018: Logs as built: spool-backed agent tailing, one ClickHouse table with a text index, in-process live tail over server-sent events
 
-* **Status:** Proposed (2026-12-06, M3). Refines sections 4.4, 6.1 and ADR-007.
+* **Status:** Accepted (2026-12-07; proposed 2026-12-06, M3). Refines sections 4.4, 6.1 and ADR-007.
 * **Context:** Logs are the highest-volume signal on the 2 vCPU / 4 GB target and
   the one users read most under stress. They must not be lost or doubled across
   agent restarts, log rotation or server outages, search must be fast without a
