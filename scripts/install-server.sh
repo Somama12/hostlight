@@ -165,8 +165,21 @@ docker_install() {
 if ! command -v docker >/dev/null 2>&1; then
     docker_install
 fi
-systemctl enable --now docker >/dev/null 2>&1 || true
-docker info >/dev/null 2>&1 || die "Docker is installed but not running: check 'systemctl status docker'."
+docker_running() { docker info >/dev/null 2>&1; }
+if ! docker_running; then
+    # A fresh package install can leave the service starting, or failed from an
+    # earlier attempt: clear that, start it with its socket, and give it a minute.
+    systemctl daemon-reload >/dev/null 2>&1 || true
+    systemctl reset-failed containerd docker.socket docker >/dev/null 2>&1 || true
+    systemctl enable --now containerd >/dev/null 2>&1 || true
+    systemctl enable --now docker.socket docker >/dev/null 2>&1 || true
+    for _ in $(seq 1 30); do docker_running && break; sleep 2; done
+fi
+systemctl is-enabled --quiet docker 2>/dev/null || systemctl enable docker >/dev/null 2>&1 || true
+if ! docker_running; then
+    { systemctl status docker --no-pager -l; journalctl -u docker -u containerd -n 30 --no-pager; } >&2 2>/dev/null || true
+    die "Docker is installed but not running (details above): check 'systemctl status docker' and 'journalctl -u docker'."
+fi
 docker_ver="$(docker version --format '{{.Server.Version}}' 2>/dev/null || echo 0)"
 (( ${docker_ver%%.*} >= MIN_DOCKER )) || die "Docker ${docker_ver} is too old: Hostlight needs Docker Engine ${MIN_DOCKER} or newer."
 if ! docker compose version >/dev/null 2>&1; then
