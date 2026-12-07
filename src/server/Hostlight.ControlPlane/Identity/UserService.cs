@@ -53,8 +53,15 @@ public sealed partial class UserService(HostlightDbContext db, TimeProvider time
     /// <summary>Sessions are touched at most this often, so polling dashboards do not write on every request.</summary>
     public static readonly TimeSpan TouchInterval = TimeSpan.FromMinutes(1);
 
-    // PBKDF2-HMAC-SHA512, 100,000 iterations, 128-bit salt (Identity V3 format).
-    private static readonly PasswordHasher<User> Hasher = new();
+    /// <summary>
+    /// PBKDF2-HMAC-SHA512 iterations: OWASP's 2023 recommendation (ASP.NET Core's default is 100,000).
+    /// Hashes made with fewer iterations are upgraded at the next successful sign-in.
+    /// </summary>
+    public const int PasswordIterations = 210_000;
+
+    // PBKDF2-HMAC-SHA512, 128-bit salt, 256-bit subkey (Identity V3 format).
+    private static readonly PasswordHasher<User> Hasher = new(Microsoft.Extensions.Options.Options.Create(
+        new PasswordHasherOptions { IterationCount = PasswordIterations }));
     // Verified for unknown user names so they take as long as wrong passwords.
     private static readonly Lazy<string> DummyHash = new(() => Hasher.HashPassword(null!, "hostlight-timing-equalizer"));
     private const long SetupLockKey = 0x486F73746C696768; // "Hostligh"

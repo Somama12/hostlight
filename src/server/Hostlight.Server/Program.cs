@@ -25,6 +25,7 @@ var pgConnection = config.GetConnectionString("Postgres")
 
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddProblemDetails();
+builder.Services.AddExceptionHandler<UnavailableExceptionHandler>();
 builder.Services.AddMemoryCache(o => o.SizeLimit = 100_000);
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower);
 builder.Services.AddHostlightPostgres(pgConnection);
@@ -60,6 +61,13 @@ if (Cli.IsCommand(args))
 {
     // Management commands share configuration and services with the server but
     // do not listen on any port, e.g. `hostlight-server enrollment-token create`.
+    // Commands print their own clear messages; EF Core's exception logs (with stack traces,
+    // e.g. for a duplicate user name) would bury them.
+    builder.Logging.AddFilter("Microsoft.EntityFrameworkCore", LogLevel.None);
+    // Standard output is the command's result (scripts read the token from it); logs go to
+    // standard error, and only warnings, since the command reports what it did itself.
+    builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?> { ["Logging:LogLevel:Default"] = "Warning" });
+    builder.Services.Configure<Microsoft.Extensions.Logging.Console.ConsoleLoggerOptions>(o => o.LogToStandardErrorThreshold = LogLevel.Trace);
     using var cliHost = builder.Build();
     return await Cli.RunAsync(args, cliHost.Services, Console.Out, Console.Error).ConfigureAwait(false);
 }

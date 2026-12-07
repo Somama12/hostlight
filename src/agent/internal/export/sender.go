@@ -50,13 +50,23 @@ type Sender struct {
 
 	BaseDelay time.Duration // default 1 s
 	MaxDelay  time.Duration // default 5 min
-	sleep     func(ctx context.Context, d time.Duration) error
+	// ServerErrorRetry is how long one batch is retried while the server answers
+	// 500 Internal Server Error (default 15 min). OTLP treats 500 as permanent, but a
+	// server whose database is briefly down may answer it, and dropping the batch
+	// would lose data; a batch the server can never accept is still dropped in the end.
+	ServerErrorRetry time.Duration
+	sleep            func(ctx context.Context, d time.Duration) error
+	now              func() time.Time
+
+	failingID    string    // batch that last failed with 500
+	failingSince time.Time // when it first did
 }
 
 type result struct {
-	retry      bool
-	retryAfter time.Duration
-	err        error
+	retry       bool
+	serverError bool // HTTP 500: retried for ServerErrorRetry, then dropped
+	retryAfter  time.Duration
+	err         error
 }
 
 // Run sends batches until ctx is cancelled.
@@ -75,6 +85,9 @@ func (s *Sender) Run(ctx context.Context) {
 		}
 		r := s.send(ctx, b)
 		if r.err == nil {
+			if attempt > 0 {
+				s.Log.Info("export recovered", "failed_attempts", attempt)
+			}
 			attempt = 0
 			continue
 		}
@@ -121,8 +134,14 @@ func (s *Sender) defaults() {
 	if s.MaxDelay == 0 {
 		s.MaxDelay = 5 * time.Minute
 	}
+	if s.ServerErrorRetry == 0 {
+		s.ServerErrorRetry = 15 * time.Minute
+	}
 	if s.sleep == nil {
 		s.sleep = sleepCtx
+	}
+	if s.now == nil {
+		s.now = time.Now
 	}
 	if s.Stats == nil {
 		s.Stats = &Stats{}
@@ -144,6 +163,12 @@ func (s *Sender) backoff(attempt int) time.Duration {
 // send posts one batch and removes it from the buffer unless it should be retried.
 func (s *Sender) send(ctx context.Context, b Batch) result {
 	r := s.post(ctx, b)
+	if r.serverError {
+		if s.failingID != b.ID {
+			s.failingID, s.failingSince = b.ID, s.now()
+		}
+		r.retry = s.now().Sub(s.failingSince) < s.ServerErrorRetry
+	}
 	if r.err == nil {
 		s.Buffer.Remove(b.ID)
 		s.Stats.SentBatches.Add(1)
@@ -187,6 +212,8 @@ func (s *Sender) post(ctx context.Context, b Batch) result {
 		resp.StatusCode == http.StatusServiceUnavailable, resp.StatusCode == http.StatusGatewayTimeout:
 		// Retryable per the OTLP/HTTP specification.
 		return result{retry: true, retryAfter: parseRetryAfter(resp.Header.Get("Retry-After")), err: httpError(resp.StatusCode, body)}
+	case resp.StatusCode == http.StatusInternalServerError:
+		return result{serverError: true, retryAfter: parseRetryAfter(resp.Header.Get("Retry-After")), err: httpError(resp.StatusCode, body)}
 	default:
 		return result{err: httpError(resp.StatusCode, body)}
 	}

@@ -50,3 +50,7 @@ test-results/
 *.log
 /bench/out/
 __pycache__/
+
+# --- Local build and backup output ---
+/src/agent/hostlight-agent
+/backups/

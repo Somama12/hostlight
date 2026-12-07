@@ -14,6 +14,11 @@ namespace Hostlight.Alerting;
 /// the same row at the same time, and a crash mid-send only causes a retry (at-least-once).
 /// Failures back off exponentially (30 s doubling, capped at 1 h) and give up after
 /// <see cref="AlertingOptions.MaxDeliveryAttempts"/>; failed rows stay visible in the UI.
+/// <para>
+/// Each channel is a FIFO queue: a row is not claimed while an older row for the same channel is still
+/// pending but not due (in backoff or leased by another pass). Otherwise a "resolved" created after a
+/// failed "firing" would be sent first, and the receiver would end up showing a resolved alert as firing.
+/// </para>
 /// </summary>
 public sealed class NotificationDispatcher(IServiceScopeFactory scopes, TimeProvider time, IOptions<AlertingOptions> options, DispatchSignal signal,
     ILogger<NotificationDispatcher> logger) : BackgroundService
@@ -77,11 +82,15 @@ public sealed class NotificationDispatcher(IServiceScopeFactory scopes, TimeProv
         var claimed = await db.NotificationDeliveries.FromSql($"""
             UPDATE notification_deliveries SET next_attempt_at = {lease}, attempts = attempts + 1
             WHERE id IN (
-                SELECT id FROM notification_deliveries
-                WHERE status = 'pending' AND next_attempt_at <= {now}
-                ORDER BY next_attempt_at, id
+                SELECT d.id FROM notification_deliveries d
+                WHERE d.status = 'pending' AND d.next_attempt_at <= {now}
+                    AND NOT EXISTS (
+                        SELECT 1 FROM notification_deliveries o
+                        WHERE o.channel_id = d.channel_id AND o.status = 'pending' AND o.next_attempt_at > {now}
+                            AND (o.created_at, o.id) < (d.created_at, d.id))
+                ORDER BY d.next_attempt_at, d.id
                 LIMIT {BatchSize}
-                FOR UPDATE SKIP LOCKED)
+                FOR UPDATE OF d SKIP LOCKED)
             RETURNING *
             """).AsNoTracking().ToListAsync(ct).ConfigureAwait(false);
         if (claimed.Count == 0)
@@ -94,8 +103,9 @@ public sealed class NotificationDispatcher(IServiceScopeFactory scopes, TimeProv
         // Channels are sent to in parallel, so one endpoint that hangs until its timeout does not
         // hold up the others. Within a channel rows go one at a time, oldest first, so a "resolved"
         // never overtakes its "firing" in the same pass. Database writes stay sequential afterwards (one DbContext).
-        var ordered = claimed.OrderBy(d => d.CreatedAt).ToList();
+        var ordered = claimed.OrderBy(d => d.CreatedAt).ThenBy(d => d.Id).ToList();
         var errors = new string?[ordered.Count];
+        var skipped = new bool[ordered.Count];
         using var gate = new SemaphoreSlim(MaxParallelChannels);
         await Task.WhenAll(ordered.Select((d, i) => (d, i)).GroupBy(x => x.d.ChannelId).Select(async group =>
         {
@@ -107,9 +117,15 @@ public sealed class NotificationDispatcher(IServiceScopeFactory scopes, TimeProv
                 {
                     // After a failure the rest of this channel's rows wait for the next try, so a
                     // hanging endpoint costs one timeout per pass and the pass stays inside the lease.
-                    errors[i] = failed is null
-                        ? failed = await SendOneAsync(d, channels, sender, box, ct).ConfigureAwait(false)
-                        : $"Not sent: an earlier notification to this channel failed: {failed}";
+                    if (failed is null)
+                    {
+                        errors[i] = failed = await SendOneAsync(d, channels, sender, box, ct).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        errors[i] = $"Not sent: an earlier notification to this channel failed: {failed}";
+                        skipped[i] = true;
+                    }
                 }
             }
             finally
@@ -118,11 +134,22 @@ public sealed class NotificationDispatcher(IServiceScopeFactory scopes, TimeProv
             }
         })).ConfigureAwait(false);
 
+        var retryAt = new Dictionary<Guid, DateTimeOffset>();
         for (var i = 0; i < ordered.Count; i++)
         {
             var d = ordered[i];
             var error = errors[i];
             var done = time.GetUtcNow();
+            if (skipped[i])
+            {
+                // Never tried: give the attempt back and wait for the failed row ahead of it, in order.
+                var at = retryAt.GetValueOrDefault(d.ChannelId, done);
+                await db.NotificationDeliveries.Where(x => x.Id == d.Id).ExecuteUpdateAsync(s => s
+                    .SetProperty(x => x.Attempts, x => x.Attempts - 1)
+                    .SetProperty(x => x.NextAttemptAt, at)
+                    .SetProperty(x => x.LastError, error), ct).ConfigureAwait(false);
+                continue;
+            }
             if (error is null)
             {
                 await db.NotificationDeliveries.Where(x => x.Id == d.Id).ExecuteUpdateAsync(s => s
@@ -132,6 +159,7 @@ public sealed class NotificationDispatcher(IServiceScopeFactory scopes, TimeProv
             }
             var giveUp = d.Attempts >= options.Value.MaxDeliveryAttempts;
             var next = done + Backoff(d.Attempts);
+            retryAt[d.ChannelId] = giveUp ? done : next;
             if (error.Length > 1000)
             {
                 error = error[..1000];

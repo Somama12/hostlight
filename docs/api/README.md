@@ -7,13 +7,13 @@ OpenAPI document is still to come.
 
 ## Authentication (ADR-016)
 
-The `/api/v1/hosts...` and `/api/v1/users...` endpoints need a session cookie
+All `/api/v1/...` endpoints except sign-in, setup, session and agent enrollment need a session cookie
 (`hostlight_session`, HTTP-only, `SameSite=Strict`), obtained from
 `POST /api/v1/auth/login` or the first-run setup. Without a valid session they
 answer **401**; with a role that is not allowed, **403**; when PostgreSQL cannot
 be reached to check the session, **503** with `Retry-After` (never 401, so a
 database outage does not look like a sign-out). Every state-changing request
-(POST, DELETE) on these endpoints must send the header `X-Hostlight-Client`
+(POST, PUT, DELETE) on these endpoints must send the header `X-Hostlight-Client`
 with any value; requests without it get 403 (CSRF protection).
 
 | Endpoint | Who | Purpose |
@@ -141,15 +141,20 @@ terms and 20 values. The search endpoints answer 503 when ClickHouse is down.
 
 | Endpoint | Auth | Purpose |
 |---|---|---|
-| `POST /v1/metrics` (ports 8080, 4318) | `Authorization: Bearer hlak_...` | OTLP/HTTP metrics, `application/x-protobuf` or `application/json`, optional `Content-Encoding: gzip`, optional `X-Hostlight-Batch-Id` for idempotent retries |
-| `opentelemetry.proto.collector.metrics.v1.MetricsService/Export` (port 4317) | `authorization: Bearer hlak_...` metadata | OTLP/gRPC metrics |
-| `POST /v1/logs` (ports 8080, 4318) | `Authorization: Bearer hlak_...` | OTLP/HTTP logs, same encodings and `X-Hostlight-Batch-Id` (a retried batch is stored once) |
-| `opentelemetry.proto.collector.logs.v1.LogsService/Export` (port 4317) | `authorization: Bearer hlak_...` metadata | OTLP/gRPC logs |
+| `POST /v1/metrics` (ports 8080, 4318) | `Authorization: Bearer hlak_...` (agent key) or `hlik_...` (API key) | OTLP/HTTP metrics, `application/x-protobuf` or `application/json`, optional `Content-Encoding: gzip`, optional `X-Hostlight-Batch-Id` for idempotent retries |
+| `opentelemetry.proto.collector.metrics.v1.MetricsService/Export` (port 4317) | `authorization: Bearer hlak_...` or `hlik_...` metadata | OTLP/gRPC metrics |
+| `POST /v1/logs` (ports 8080, 4318) | `Authorization: Bearer hlak_...` or `hlik_...` | OTLP/HTTP logs, same encodings and `X-Hostlight-Batch-Id` (a retried batch is stored once) |
+| `opentelemetry.proto.collector.logs.v1.LogsService/Export` (port 4317) | `authorization: Bearer hlak_...` or `hlik_...` metadata | OTLP/gRPC logs |
 | `POST /api/v1/agents/enroll` | enrollment token in the body | `{"token", "agent_version", "host": {...}}` returns `{"agent_id", "agent_key"}` |
 | `POST /api/v1/agents/heartbeat` | agent key | host details and agent health |
 | `GET /healthz`, `GET /readyz` | none | liveness, readiness |
 
-Ingestion answers 503 with `Retry-After` when storage is unavailable; OTLP
-partial success reports refused data points. The server sets the
+Ingestion answers 503 with `Retry-After` (gRPC: `UNAVAILABLE`) when ClickHouse
+is unavailable, or when PostgreSQL is down and the key has not been seen since
+the server started; keys that were in use before a PostgreSQL outage keep
+working through it. Senders should retry 429, 502, 503 and 504 (the OTLP
+rule); the Hostlight agent also retries 500 for up to 15 minutes. OTLP partial
+success reports refused data points. Any endpoint answers 503 with
+`Retry-After` rather than 500 when a database it needs is unreachable. The server sets the
 `hostlight.agent.id` attribute of every series to the authenticated agent,
 whatever the sender put there.

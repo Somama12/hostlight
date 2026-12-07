@@ -38,7 +38,14 @@ dotnet test --project ../../tests/server/Hostlight.IntegrationTests   # needs Do
 ```
 
 `global.json` opts into Microsoft.Testing.Platform, which `dotnet test` on the
-.NET 10 SDK requires for xUnit v3.
+.NET 10 SDK requires for xUnit v3. To run some tests only, pass xUnit's own
+filters to `dotnet test` (`--filter-class`, `--filter-method`), or run the
+built test program directly with its shorter options (`-class`, `-method`):
+
+```bash
+dotnet test --project ../../tests/server/Hostlight.UnitTests --filter-class "Hostlight.UnitTests.SeriesMathTests"
+../../tests/server/Hostlight.IntegrationTests/bin/Debug/net10.0/Hostlight.IntegrationTests -method "*Postgres*"
+```
 
 Run the server against the development databases:
 

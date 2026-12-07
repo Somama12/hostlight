@@ -182,7 +182,8 @@ function NoHosts() {
       <ol className="steps">
         <li>
           Create an enrollment token on the Hostlight server:
-          <code className="code-block">docker compose -f deploy/compose/compose.yaml exec server /app/hostlight-server enrollment-token create</code>
+          <code className="code-block">{`docker compose -f deploy/compose/compose.yaml exec server \\
+  /app/hostlight-server enrollment-token create`}</code>
         </li>
         <li>
           On the host, run the agent with the server URL and the token:
@@ -191,7 +192,11 @@ function NoHosts() {
         </li>
       </ol>
       <p>
-        See the README for the systemd unit and configuration file.
+        To run the agent as a systemd service, collect logs, or connect hosts over HTTPS, see the{' '}
+        <a href="https://github.com/Somama12/hostlight/blob/main/docs/deployment/install.md" target="_blank" rel="noreferrer">
+          installation guide
+        </a>
+        .
       </p>
     </div>
   );

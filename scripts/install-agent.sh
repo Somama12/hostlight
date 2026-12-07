@@ -1,15 +1,20 @@
 #!/bin/sh
 # Installs the Hostlight agent on a Linux host, enrolls it and starts it under systemd.
 #
-#   curl -fsSL https://github.com/Somama12/hostlight/releases/download/v0.1.0/install-agent.sh -o install-agent.sh
-#   sudo sh install-agent.sh --server https://hostlight.example.com --token hlet_...
+# No release has been published yet, so build the packages first and install
+# from them (docs/deployment/install.md):
+#   scripts/package-agent.sh 0.1.0 amd64
+#   sudo sh scripts/install-agent.sh --package-dir dist --server https://hostlight.example.com --token hlet_...
+# Once a release exists, the script downloads the packages from it when
+# --package-dir is not given.
 #
 # Options:
 #   --server URL        Hostlight server URL (required)
 #   --token TOKEN       enrollment token (required on first install; or HOSTLIGHT_ENROLLMENT_TOKEN)
 #   --version V         agent version (default: the version this script was released with)
-#   --package-dir DIR   install from local release files instead of downloading
-#   --base-url URL      download location (default: the GitHub release of --version)
+#   --package-dir DIR   install from local packages (scripts/package-agent.sh output)
+#   --base-url URL      download location (default: the GitHub release of --version;
+#                       none is published yet)
 #   --insecure          allow an http:// server URL (local testing only)
 #   --no-start          install and configure, but do not start the service
 #
@@ -39,7 +44,7 @@ while [ $# -gt 0 ]; do
         --base-url) base_url="${2:-}"; shift 2 ;;
         --insecure) insecure=true; shift ;;
         --no-start) start=false; shift ;;
-        -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
+        -h|--help) sed -n '/^set -eu/q; 2,$p' "$0"; exit 0 ;;
         *) die "unknown option $1 (see --help)" ;;
     esac
 done
@@ -73,12 +78,13 @@ fi
 tmp="$(mktemp -d)"
 trap 'rm -rf "${tmp}"' EXIT
 if [ -n "${pkg_dir}" ]; then
+    pkg_dir="$(cd "${pkg_dir}" 2>/dev/null && pwd)" || die "--package-dir: no such directory"
     cp "${pkg_dir}/${file}" "${pkg_dir}/SHA256SUMS" "${tmp}/" || die "${file} or SHA256SUMS not found in ${pkg_dir}"
 else
     [ -n "${base_url}" ] || base_url="https://github.com/Somama12/hostlight/releases/download/v${VERSION}"
     command -v curl >/dev/null 2>&1 || die "curl is required to download the agent"
     say "Downloading ${file}"
-    curl -fsSL --proto '=https' -o "${tmp}/${file}" "${base_url}/${file}" || die "download failed: ${base_url}/${file}"
+    curl -fsSL --proto '=https' -o "${tmp}/${file}" "${base_url}/${file}" || die "download failed: ${base_url}/${file} (no release published yet? build packages with scripts/package-agent.sh and use --package-dir)"
     curl -fsSL --proto '=https' -o "${tmp}/SHA256SUMS" "${base_url}/SHA256SUMS" || die "download failed: ${base_url}/SHA256SUMS"
 fi
 say "Verifying checksum"
@@ -124,6 +130,10 @@ fi
 
 if [ "${start}" = false ] || [ ! -d /run/systemd/system ]; then
     [ -d /run/systemd/system ] || echo "systemd is not running: start the agent yourself (hostlight-agent run -config ${cfg})"
+    if [ -n "${token}" ]; then
+        echo "The enrollment token is in /etc/hostlight/enrollment-token. Delete it once the host appears in Hostlight:"
+        echo "  sudo rm /etc/hostlight/enrollment-token"
+    fi
     say "Installed $(/usr/bin/hostlight-agent version 2>/dev/null || echo hostlight-agent)"
     exit 0
 fi

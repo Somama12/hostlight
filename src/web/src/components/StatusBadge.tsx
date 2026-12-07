@@ -3,8 +3,8 @@ import type { HostStatus } from '../api/types';
 
 const STATUS: Record<HostStatus, { label: string; cls: string; Icon: typeof CircleCheck; hint: string }> = {
   online: { label: 'Online', cls: 'badge-ok', Icon: CircleCheck, hint: 'Metrics received in the last 2 minutes' },
-  stale: { label: 'Stale', cls: 'badge-warn', Icon: CircleAlert, hint: 'No metrics in the last 2 minutes' },
-  offline: { label: 'Offline', cls: 'badge-error', Icon: CircleX, hint: 'No metrics or heartbeat recently' },
+  stale: { label: 'Stale', cls: 'badge-warn', Icon: CircleAlert, hint: 'No metrics for 2 to 5 minutes' },
+  offline: { label: 'Offline', cls: 'badge-error', Icon: CircleX, hint: 'No metrics or heartbeat for more than 5 minutes' },
   pending: { label: 'Pending', cls: 'badge-muted', Icon: CircleDashed, hint: 'Enrolled, but nothing received yet' },
   revoked: { label: 'Revoked', cls: 'badge-muted', Icon: CircleMinus, hint: 'Agent key revoked' },
 };

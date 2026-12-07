@@ -61,7 +61,7 @@ public sealed class IngestKeyService(HostlightDbContext db, TimeProvider time, I
             key.RevokedAt = time.GetUtcNow();
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
         }
-        cache.Remove(AgentAuthenticator.CacheKey(key.KeyHash));
+        AgentAuthenticator.Forget(cache, key.KeyHash);
         return View(key);
     }
 

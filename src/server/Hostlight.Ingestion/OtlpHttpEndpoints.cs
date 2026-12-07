@@ -65,7 +65,15 @@ public static partial class OtlpHttpEndpoints
         Func<IngestResult, IMessage> respond, CancellationToken ct)
         where TRequest : IMessage<TRequest>
     {
-        var principal = await auth.AuthenticateAsync(http.Request.Headers.Authorization, ct).ConfigureAwait(false);
+        IngestPrincipal? principal;
+        try
+        {
+            principal = await auth.AuthenticateAsync(http.Request.Headers.Authorization, ct).ConfigureAwait(false);
+        }
+        catch (CredentialStoreUnavailableException)
+        {
+            return Unavailable(http, "The server cannot check credentials right now (its database is unreachable); retry later.");
+        }
         if (principal is null)
         {
             http.Response.Headers.WWWAuthenticate = "Bearer";
@@ -124,14 +132,20 @@ public static partial class OtlpHttpEndpoints
         }
         catch (ClickHouseUnavailableException)
         {
-            http.Response.Headers.RetryAfter = Random.Shared.Next(5, 16).ToString(System.Globalization.CultureInfo.InvariantCulture);
-            return Results.Problem(statusCode: 503, title: "Storage unavailable", detail: "Telemetry storage is temporarily unavailable; retry later.");
+            return Unavailable(http, "Telemetry storage is temporarily unavailable; retry later.");
         }
 
         var response = respond(result);
         return mediaType == ProtobufType
             ? Results.Bytes(response.ToByteArray(), ProtobufType)
             : Results.Text(JsonFormatter.Default.Format(response), JsonType);
+    }
+
+    private static IResult Unavailable(HttpContext http, string detail)
+    {
+        // 503 with Retry-After is retryable per the OTLP/HTTP specification, so senders keep the data.
+        http.Response.Headers.RetryAfter = Random.Shared.Next(5, 16).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return Results.Problem(statusCode: 503, title: "Storage unavailable", detail: detail);
     }
 
     internal static async Task<byte[]> ReadBodyAsync(HttpRequest request, IngestionOptions limits, CancellationToken ct)

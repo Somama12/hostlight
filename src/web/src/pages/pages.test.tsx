@@ -2,6 +2,7 @@ import { screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Host, HostListResponse } from '../api/types';
 import { jsonResponse, renderAt } from '../test/render';
+import { detailValue } from './AuditPage';
 
 // uPlot draws on canvas, which jsdom lacks; the chart wrapper is covered by the Playwright tests.
 vi.mock('../components/TimeSeriesChart', () => ({
@@ -177,5 +178,14 @@ describe('Host detail page', () => {
     const net = await screen.findByTestId('panel-network-traffic');
     expect(await within(net).findByText('The metrics store (ClickHouse) is unavailable.', undefined, { timeout: 8000 })).toBeInTheDocument();
     expect(await within(screen.getByTestId('panel-cpu-usage')).findByText('No data in this time range')).toBeInTheDocument();
+  });
+});
+
+describe('audit details', () => {
+  it('shows timestamps as local date and time, other values as they are', () => {
+    expect(detailValue('2026-12-07T02:30:40.3598967+00:00')).not.toContain('T02:30');
+    expect(detailValue('2026-12-07T02:30:40.3598967+00:00')).toMatch(/2026/);
+    expect(detailValue(10)).toBe('10');
+    expect(detailValue('webhook')).toBe('webhook');
   });
 });

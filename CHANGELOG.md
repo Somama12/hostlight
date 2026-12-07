@@ -64,6 +64,20 @@ ingested over OpenTelemetry and sized for a single 2 vCPU / 4 GB VM.
   `HOSTLIGHT_ALLOWED_PRIVATE_TARGETS`.
 - Content-Security-Policy and other hardening headers on every response.
 - `X-Forwarded-For` is trusted only from `HOSTLIGHT_TRUSTED_PROXIES`.
+- Passwords are hashed with PBKDF2-HMAC-SHA512 at 210,000 iterations; older
+  hashes are upgraded at the next sign-in.
+- The server container drops all Linux capabilities, and the session
+  cookie's `Secure` flag follows HTTPS behind a trusted proxy by default.
+
+### Resilience
+
+- Agents keep sending through a PostgreSQL outage: known keys are accepted
+  from a last-known-good cache, unknown ones get a retryable 503, and the
+  agent retries failed batches for up to 15 minutes, so no data is lost.
+- The web UI explains a PostgreSQL outage within seconds instead of showing a
+  blank or bare error page.
+- Each notification channel delivers in order, so a resolved notice never
+  arrives before a firing notice that is still being retried.
 
 ### Known limitations
 

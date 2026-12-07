@@ -27,9 +27,10 @@ services:
       ClickHouse__Database: hostlight
       ClickHouse__User: hostlight
       ClickHouse__Password: ${CLICKHOUSE_PASSWORD:?run scripts/dev-env.sh to create deploy/compose/.env}
-      # Set HOSTLIGHT_SECURE_COOKIE=true in .env when a TLS reverse proxy fronts the
-      # server, so browsers send the session cookie over HTTPS only (ADR-016).
-      Auth__SecureCookie: ${HOSTLIGHT_SECURE_COOKIE:-false}
+      # Session cookie Secure flag (ADR-016). Empty (default): set when the request
+      # arrived over HTTPS, as reported by a proxy listed in HOSTLIGHT_TRUSTED_PROXIES.
+      # Set HOSTLIGHT_SECURE_COOKIE=true behind any TLS reverse proxy to force it.
+      Auth__SecureCookie: ${HOSTLIGHT_SECURE_COOKIE:-}
       # Alerting (ADR-017). The secret key encrypts notification channel settings
       # (webhook URLs) at rest; scripts/dev-env.sh generates one. The public URL
       # puts links to the dashboard into notifications.
@@ -62,6 +63,8 @@ services:
     read_only: true
     tmpfs:
       - /tmp
+    cap_drop:
+      - ALL
     security_opt:
       - no-new-privileges:true
     deploy:

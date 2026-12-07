@@ -5,7 +5,8 @@
 #   hostlight-agent-<version>-1.<rpmarch>.rpm       RHEL, Fedora, Rocky, Alma (rpmbuild)
 #   SHA256SUMS
 # Usage: scripts/package-agent.sh VERSION [ARCH...]   (default arches: amd64 arm64)
-# Needs go, dpkg-deb and rpmbuild (Ubuntu: apt-get install rpm).
+# Needs go and dpkg-deb; rpmbuild for the .rpm (Ubuntu: apt-get install rpm). Without
+# rpmbuild the .rpm is skipped with a warning (set REQUIRE_RPM=1 to fail instead, as CI does).
 set -euo pipefail
 
 version="${1:?usage: package-agent.sh VERSION [ARCH...]}"
@@ -73,6 +74,11 @@ CONTROL
     dpkg-deb --root-owner-group -Zgzip --build "${d}" "${dist}/hostlight-agent_${version}_${arch}.deb" >/dev/null
 
     # RPM package
+    if ! command -v rpmbuild >/dev/null 2>&1; then
+        [[ "${REQUIRE_RPM:-0}" == 1 ]] && { echo "rpmbuild not found (apt-get install rpm)" >&2; exit 1; }
+        echo "warning: rpmbuild not found, skipping the .rpm for ${arch} (apt-get install rpm to build it)" >&2
+        continue
+    fi
     r="${work}/rpm-${arch}"
     mkdir -p "${r}/SOURCES"
     cp "${bin}" "${pkg}/hostlight-agent.service" "${pkg}/agent.example.yaml" "${root}/LICENSE" "${r}/SOURCES/"

@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"sync/atomic"
@@ -257,11 +258,13 @@ func (a *Agent) heartbeatLoop(ctx context.Context) {
 	for {
 		st := a.status()
 		if err := c.Heartbeat(ctx, a.creds.AgentKey, a.version, a.host, st); err != nil && ctx.Err() == nil {
-			level := slog.LevelWarn
 			if errors.Is(err, enroll.ErrUnauthorized) {
-				level = slog.LevelError
+				a.log.Error("heartbeat failed: the server no longer accepts this agent's key", "error", err,
+					"hint", "the agent was revoked, or this host was enrolled again by another agent; stop this agent, or delete "+
+						filepath.Join(a.cfg.StateDir, "credentials.json")+" and restart it with a new enrollment token")
+			} else {
+				a.log.Warn("heartbeat failed", "error", err)
 			}
-			a.log.Log(ctx, level, "heartbeat failed", "error", err)
 		}
 		select {
 		case <-ctx.Done():
