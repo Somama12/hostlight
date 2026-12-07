@@ -183,7 +183,7 @@ public sealed class ClickHouseMetricStore(ClickHouseClient client) : IMetricStor
         var p = new Dictionary<string, string>
         {
             ["tenant"] = tenantId,
-            ["metric"] = metric,
+            ["metric"] = ClickHouseClient.EscapeParam(metric),
             ["agent_label"] = AgentLabel,
             ["from"] = rangeStart.ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture),
             ["to"] = rangeEnd.ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture),
@@ -194,8 +194,10 @@ public sealed class ClickHouseMetricStore(ClickHouseClient client) : IMetricStor
         {
             // Keys and values are parameters; only the parameter names are part of the SQL text.
             where.Append(CultureInfo.InvariantCulture, $" AND labels[{{fk{n}:String}}] = {{fv{n}:String}}");
-            p[$"fk{n}"] = k;
-            p[$"fv{n}"] = v;
+            // HTTP parameters are parsed with TSV escaping: a backslash or tab in a value
+            // (e.g. a Windows-style or escaped mount point) must be escaped to match.
+            p[$"fk{n}"] = ClickHouseClient.EscapeParam(k);
+            p[$"fv{n}"] = ClickHouseClient.EscapeParam(v);
             n++;
         }
         var sql = $$"""
