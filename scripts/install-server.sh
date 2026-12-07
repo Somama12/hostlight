@@ -177,7 +177,13 @@ if ! docker_running; then
 fi
 systemctl is-enabled --quiet docker 2>/dev/null || systemctl enable docker >/dev/null 2>&1 || true
 if ! docker_running; then
-    { systemctl status docker --no-pager -l; journalctl -u docker -u containerd -n 30 --no-pager; } >&2 2>/dev/null || true
+    {
+        echo "--- systemctl status docker"; systemctl status docker --no-pager -l 2>&1
+        echo "--- Docker unit files"; systemctl list-unit-files 'docker*' 'containerd*' --no-pager 2>&1
+        echo "--- Docker packages"; { dpkg -l 2>/dev/null || rpm -qa 2>/dev/null; } | grep -E 'docker|containerd'
+        echo "--- journal"; journalctl -u docker -u containerd -n 30 --no-pager 2>&1
+        [[ ! -f /tmp/hostlight-docker-install.log ]] || { echo "--- Docker install log (last 40 lines)"; tail -n 40 /tmp/hostlight-docker-install.log; }
+    } >&2 || true
     die "Docker is installed but not running (details above): check 'systemctl status docker' and 'journalctl -u docker'."
 fi
 docker_ver="$(docker version --format '{{.Server.Version}}' 2>/dev/null || echo 0)"

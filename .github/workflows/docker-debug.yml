@@ -1,0 +1,29 @@
+name: Docker install debug (temporary)
+on:
+  push:
+    branches: [claude/docker-start-debug-*]
+permissions:
+  contents: read
+jobs:
+  debug:
+    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Remove Docker as the release test does, then run the installer's Docker step
+        run: |
+          sudo bash -c '
+            dpkg -l | grep -E "docker|containerd|moby" || true
+            systemctl stop docker.socket docker containerd || true
+            DEBIAN_FRONTEND=noninteractive apt-get purge -y -q "docker-ce*" docker-buildx-plugin docker-compose-plugin containerd.io "moby-*"; echo "purge exit $?"
+            rm -rf /var/lib/docker /var/lib/containerd /etc/docker
+            command -v docker && echo "docker still present"
+            systemctl list-unit-files "docker*" --no-pager || true
+            mkdir -p /tmp/empty
+            bash scripts/install-server.sh --artifact-dir /tmp/empty; echo "installer exit $?"
+            echo "=== full Docker install log"; cat /tmp/hostlight-docker-install.log || true
+            systemctl status docker --no-pager || true
+          '
