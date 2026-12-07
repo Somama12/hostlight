@@ -1,0 +1,314 @@
+#!/usr/bin/env bash
+# hostlight: manages a Hostlight server installed by scripts/install-server.sh.
+#
+#   hostlight status                  Service, containers and readiness
+#   hostlight version                 Installed and running versions
+#   hostlight setup-code              The first-run setup code (until an administrator exists)
+#   hostlight enroll-token [--ttl 24h] [--max-uses N]   Enrollment token for install-agent.sh
+#   hostlight logs [server|clickhouse|postgres] [-f]
+#   hostlight backup [DIR]            Back up PostgreSQL, ClickHouse and the configuration
+#   hostlight restore DIR [--yes]     Replace all data with a backup
+#   hostlight upgrade [--version X] [--check] [--yes] [--no-backup] [--artifact-dir DIR]
+#   hostlight rollback [--yes]        Switch back to the release that was installed before the last upgrade
+#   hostlight uninstall [--purge] [--yes]
+#   hostlight compose ARGS...         docker compose with this installation's files
+#
+# Layout: releases in /opt/hostlight/releases/<version> (current -> the active one),
+# secrets and settings in /etc/hostlight/server.env (mode 0600), data in the Docker
+# volumes hostlight_clickhouse-data and hostlight_postgres-data.
+set -euo pipefail
+
+REPO="Somama12/hostlight"
+HL_HOME="${HOSTLIGHT_HOME:-/opt/hostlight}"
+HL_ENV="${HOSTLIGHT_ENV_FILE:-/etc/hostlight/server.env}"
+HL_BIN="/usr/local/bin/hostlight"
+HL_UNIT="/etc/systemd/system/hostlight.service"
+HL_BACKUPS="${HOSTLIGHT_BACKUP_DIR:-/var/backups/hostlight}"
+VOLUMES=(hostlight_clickhouse-data hostlight_postgres-data hostlight_clickhouse-backups)
+
+if [[ -t 1 ]]; then B=$'\e[1m'; R=$'\e[31m'; G=$'\e[32m'; Y=$'\e[33m'; N=$'\e[0m'; else B=; R=; G=; Y=; N=; fi
+say() { echo "${B}==>${N} $*"; }
+ok() { echo "${G}✓${N} $*"; }
+warn() { echo "${Y}warning:${N} $*" >&2; }
+die() { echo "${R}error:${N} $*" >&2; exit 1; }
+
+need_root() { [[ "$(id -u)" -eq 0 ]] || die "run as root: sudo hostlight $*"; }
+need_install() {
+    [[ -e "${HL_HOME}/current/compose.yaml" ]] || die "Hostlight is not installed here (${HL_HOME}/current is missing). Install: see https://github.com/${REPO}#install"
+    [[ -f "${HL_ENV}" ]] || die "${HL_ENV} is missing: the installation is incomplete. Restore it from a backup (it holds the database passwords)."
+}
+installed_version() { cat "${HL_HOME}/current/VERSION" 2>/dev/null || echo unknown; }
+dc() { docker compose --project-name hostlight --env-file "${HL_ENV}" -f "${HL_HOME}/current/compose.yaml" "$@"; }
+env_value() { grep -E "^$1=" "${HL_ENV}" 2>/dev/null | tail -n1 | cut -d= -f2- || true; }
+local_url() {
+    local bind; bind="$(env_value HOSTLIGHT_BIND)"
+    case "${bind}" in ""|0.0.0.0|::) bind=127.0.0.1 ;; esac
+    echo "http://${bind}:8080"
+}
+wait_ready() {
+    local url; url="$(local_url)/readyz"
+    for _ in $(seq 1 "${1:-180}"); do
+        curl -fs -o /dev/null --max-time 3 "${url}" && return 0
+        sleep 1
+    done
+    return 1
+}
+
+# Version comparison: 0 when $1 < $2 (pre-releases sort before their release).
+version_lt() {
+    [[ "$1" == "$2" ]] && return 1
+    local a="$1" b="$2"
+    [[ "${a}" == *-* ]] || a="${a}-~"
+    [[ "${b}" == *-* ]] || b="${b}-~"
+    [[ "$(printf '%s\n%s\n' "${a}" "${b}" | sort -V | head -n1)" == "${a}" ]]
+}
+
+latest_release() {
+    # The /releases/latest redirect names the newest published, non-pre-release
+    # version and needs no API token or rate-limit budget.
+    local loc
+    loc="$(curl -fsSI --proto '=https' --retry 3 --max-time 20 "https://github.com/${REPO}/releases/latest" | tr -d '\r' | awk 'tolower($1)=="location:"{print $2}' | tail -n1)" || true
+    [[ "${loc}" == */releases/tag/v* ]] || die "could not find the latest release on GitHub (no network, or no release published yet). Use --version X."
+    echo "${loc##*/tag/v}"
+}
+
+fetch_bundle() { # version dest_dir artifact_dir
+    local v="$1" dest="$2" from="${3:-}" file="hostlight-server_$1.tar.gz"
+    if [[ -n "${from}" ]]; then
+        cp "${from}/${file}" "${from}/SHA256SUMS" "${dest}/" 2>/dev/null || die "${file} or SHA256SUMS not found in ${from}"
+    else
+        local base="https://github.com/${REPO}/releases/download/v${v}"
+        say "Downloading ${file}"
+        curl -fSL --proto '=https' --retry 3 --retry-delay 2 --connect-timeout 15 -o "${dest}/${file}" "${base}/${file}" \
+            || die "download failed: ${base}/${file} (check the version and your network)"
+        curl -fsSL --proto '=https' --retry 3 --retry-delay 2 --connect-timeout 15 -o "${dest}/SHA256SUMS" "${base}/SHA256SUMS" \
+            || die "download failed: ${base}/SHA256SUMS"
+    fi
+    say "Verifying the SHA-256 checksum"
+    (cd "${dest}" && grep -E "  \\*?${file}\$" SHA256SUMS | sha256sum -c --status -) \
+        || die "checksum mismatch for ${file}: the download is corrupt or was tampered with. Nothing was changed."
+    ok "checksum verified"
+}
+
+unpack_bundle() { # version dir_with_tarball
+    local v="$1" tmp="$2" target="${HL_HOME}/releases/$1"
+    rm -rf "${target}.new"
+    mkdir -p "${target}.new"
+    tar -xzf "${tmp}/hostlight-server_${v}.tar.gz" -C "${target}.new" --strip-components=1 --no-same-owner
+    [[ "$(cat "${target}.new/VERSION" 2>/dev/null)" == "${v}" ]] || { rm -rf "${target}.new"; die "the bundle does not contain version ${v}"; }
+    rm -rf "${target}"
+    mv "${target}.new" "${target}"
+    chmod 0755 "${target}/bin/hostlight"
+}
+
+switch_to() { # version
+    ln -sfn "releases/$1" "${HL_HOME}/current.new"
+    mv -T "${HL_HOME}/current.new" "${HL_HOME}/current"
+    ln -sfn "${HL_HOME}/current/bin/hostlight" "${HL_BIN}"
+}
+
+cmd_status() {
+    need_install
+    echo "Hostlight $(installed_version) (${HL_HOME}/current -> $(readlink "${HL_HOME}/current"))"
+    if command -v systemctl >/dev/null 2>&1; then
+        echo "service:   $(systemctl is-active hostlight 2>/dev/null || true) ($(systemctl is-enabled hostlight 2>/dev/null || echo not installed) at boot)"
+    fi
+    dc ps --format 'table {{.Service}}\t{{.Status}}\t{{.Image}}'
+    if curl -fs -o /dev/null --max-time 3 "$(local_url)/readyz"; then ok "ready at $(local_url)"; else warn "not ready: $(local_url)/readyz does not answer (see: hostlight logs server)"; return 1; fi
+}
+
+cmd_version() {
+    need_install
+    echo "installed: $(installed_version)"
+    echo "running:   $(dc exec -T server /app/hostlight-server version 2>/dev/null || echo 'server not running')"
+}
+
+cmd_setup_code() {
+    need_install
+    local code
+    code="$(dc logs server 2>/dev/null | grep -oE 'setup code [0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4}' | tail -n1 | awk '{print $3}')" || true
+    if [[ -z "${code}" ]]; then
+        echo "No setup code in the server log: an administrator already exists, or the server is still starting." >&2
+        echo "Forgot the password? sudo hostlight compose exec server /app/hostlight-server users reset-password <user>" >&2
+        return 1
+    fi
+    echo "${code}"
+}
+
+cmd_backup() {
+    need_root backup; need_install
+    local dest="${1:-${HL_BACKUPS}/hostlight-$(installed_version)-$(date -u +%Y%m%dT%H%M%SZ)}"
+    mkdir -p "$(dirname "${dest}")"; chmod 0700 "$(dirname "${dest}")"
+    HOSTLIGHT_COMPOSE_FILE="${HL_HOME}/current/compose.yaml" HOSTLIGHT_ENV_FILE="${HL_ENV}" "${HL_HOME}/current/scripts/backup.sh" "${dest}"
+}
+
+cmd_restore() {
+    need_root restore; need_install
+    HOSTLIGHT_COMPOSE_FILE="${HL_HOME}/current/compose.yaml" HOSTLIGHT_ENV_FILE="${HL_ENV}" "${HL_HOME}/current/scripts/restore.sh" "$@"
+}
+
+cmd_upgrade() {
+    need_root upgrade; need_install
+    local target="" check=false yes=false backup=true from=""
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --version) target="${2#v}"; shift 2 ;;
+            --check) check=true; shift ;;
+            --yes|-y) yes=true; shift ;;
+            --no-backup) backup=false; shift ;;
+            --artifact-dir) from="$(cd "$2" && pwd)"; shift 2 ;;
+            *) die "unknown option $1 (see: hostlight help)" ;;
+        esac
+    done
+    local current; current="$(installed_version)"
+    [[ -n "${target}" ]] || { say "Checking GitHub for the latest release"; target="$(latest_release)"; }
+    echo "installed: ${current}"
+    echo "available: ${target}"
+    if [[ "${target}" == "${current}" ]]; then ok "already up to date"; return 0; fi
+    if version_lt "${target}" "${current}"; then
+        die "${target} is older than ${current}. Downgrades are not supported (database migrations only go forward); restore a backup made before the upgrade instead."
+    fi
+    [[ "${check}" == false ]] || { echo "Run: sudo hostlight upgrade"; return 0; }
+    if [[ "${yes}" == false ]]; then
+        [[ -r /dev/tty ]] || die "no terminal to confirm on: re-run with --yes"
+        read -r -p "Upgrade Hostlight ${current} -> ${target}? The server is briefly unavailable. [y/N] " answer </dev/tty
+        [[ "${answer}" == [yY]* ]] || { echo "Cancelled."; return 1; }
+    fi
+
+    local tmp; tmp="$(mktemp -d)"; trap 'rm -rf "${tmp}"' RETURN
+    fetch_bundle "${target}" "${tmp}" "${from}"
+    local bdir=""
+    if [[ "${backup}" == true ]]; then
+        bdir="${HL_BACKUPS}/pre-upgrade-${current}-to-${target}-$(date -u +%Y%m%dT%H%M%SZ)"
+        say "Backing up before the upgrade to ${bdir}"
+        cmd_backup "${bdir}" || die "the backup failed, so nothing was upgraded. Fix it or re-run with --no-backup."
+    fi
+    say "Unpacking ${target}"
+    unpack_bundle "${target}" "${tmp}"
+    say "Pulling the new images (the server keeps running meanwhile)"
+    local img
+    for img in $(docker compose --project-name hostlight --env-file "${HL_ENV}" -f "${HL_HOME}/releases/${target}/compose.yaml" config --images); do
+        docker image inspect "${img}" >/dev/null 2>&1 && continue
+        docker pull -q "${img}" >/dev/null \
+            || { rm -rf "${HL_HOME:?}/releases/${target}"; die "could not pull ${img}; still running ${current}, nothing changed."; }
+    done
+    echo "${current}" >"${HL_HOME}/previous-version"
+    switch_to "${target}"
+    say "Restarting with ${target} (database migrations run at start)"
+    if systemctl restart hostlight && wait_ready 240; then
+        prune_releases "${target}" "${current}"
+        ok "Upgraded ${current} -> ${target}"
+        [[ -z "${bdir}" ]] || echo "Pre-upgrade backup: ${bdir} (delete it once you are happy with ${target})"
+        return 0
+    fi
+    echo >&2
+    warn "${target} did not become ready. Recent server log:"
+    dc logs --tail 30 server >&2 || true
+    cat >&2 <<MSG
+
+${R}The upgrade did not complete.${N} Your data volumes are untouched apart from the
+migrations ${target} may have applied. To go back to ${current}:
+  sudo hostlight rollback
+${bdir:+and, if ${current} then fails to start because the database was already migrated:
+  sudo hostlight restore ${bdir} --yes
+}Please report the log above: https://github.com/${REPO}/issues
+MSG
+    return 1
+}
+
+prune_releases() { # keep the given versions, remove older release directories
+    local keep=" $* " d v
+    for d in "${HL_HOME}"/releases/*/; do
+        v="$(basename "${d}")"
+        [[ "${keep}" == *" ${v} "* ]] || rm -rf "${d}"
+    done
+}
+
+cmd_rollback() {
+    need_root rollback; need_install
+    local yes=false; [[ "${1:-}" == --yes || "${1:-}" == -y ]] && yes=true
+    local prev; prev="$(cat "${HL_HOME}/previous-version" 2>/dev/null || true)"
+    [[ -n "${prev}" && -d "${HL_HOME}/releases/${prev}" ]] || die "no previous release to roll back to"
+    local current; current="$(installed_version)"
+    if [[ "${yes}" == false ]]; then
+        [[ -r /dev/tty ]] || die "no terminal to confirm on: re-run with --yes"
+        read -r -p "Switch back from ${current} to ${prev}? [y/N] " answer </dev/tty
+        [[ "${answer}" == [yY]* ]] || { echo "Cancelled."; return 1; }
+    fi
+    switch_to "${prev}"
+    rm -f "${HL_HOME}/previous-version"
+    say "Restarting with ${prev}"
+    if systemctl restart hostlight && wait_ready 240; then ok "Rolled back to ${prev}"; return 0; fi
+    warn "${prev} did not become ready. If the newer version migrated the database, restore the pre-upgrade backup:"
+    find "${HL_BACKUPS}" -maxdepth 1 -name 'pre-upgrade-*' 2>/dev/null | sort | tail -n3 | sed 's/^/  sudo hostlight restore /; s/$/ --yes/' >&2 || true
+    return 1
+}
+
+cmd_uninstall() {
+    need_root uninstall
+    local purge=false yes=false
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --purge) purge=true; shift ;;
+            --yes|-y) yes=true; shift ;;
+            *) die "unknown option $1 (see: hostlight help)" ;;
+        esac
+    done
+    echo "This removes the Hostlight service, containers and program files (${HL_HOME}, ${HL_BIN})."
+    if [[ "${purge}" == true ]]; then
+        echo "${R}--purge also DELETES ALL DATA${N}: metrics, logs, users, agents and alert settings"
+        echo "(Docker volumes ${VOLUMES[*]}) and ${HL_ENV}. This cannot be undone."
+    else
+        echo "Kept: your data (Docker volumes) and ${HL_ENV}, so installing again brings everything back."
+    fi
+    if [[ "${yes}" == false ]]; then
+        [[ -r /dev/tty ]] || die "no terminal to confirm on: re-run with --yes"
+        local word=uninstall; [[ "${purge}" == true ]] && word="delete all data"
+        read -r -p "Type '${word}' to continue: " answer </dev/tty
+        [[ "${answer}" == "${word}" ]] || { echo "Cancelled."; return 1; }
+    fi
+    if [[ -e "${HL_UNIT}" ]]; then
+        say "Stopping the service"
+        systemctl disable --now hostlight >/dev/null 2>&1 || true
+        rm -f "${HL_UNIT}"
+        systemctl daemon-reload || true
+    fi
+    if [[ -e "${HL_HOME}/current/compose.yaml" && -f "${HL_ENV}" ]] && command -v docker >/dev/null 2>&1; then
+        say "Removing the containers"
+        if [[ "${purge}" == true ]]; then dc down --volumes --rmi all --remove-orphans >/dev/null 2>&1 || true
+        else dc down --remove-orphans >/dev/null 2>&1 || true; fi
+    fi
+    if [[ "${purge}" == true ]] && command -v docker >/dev/null 2>&1; then
+        docker volume rm "${VOLUMES[@]}" >/dev/null 2>&1 || true
+        rm -f "${HL_ENV}"
+        rmdir /etc/hostlight 2>/dev/null || true
+    fi
+    rm -rf "${HL_HOME}"
+    [[ "$(readlink "${HL_BIN}" 2>/dev/null)" == "${HL_HOME}"/* ]] && rm -f "${HL_BIN}"
+    ok "Hostlight is uninstalled."
+    if [[ "${purge}" == true ]]; then
+        echo "All Hostlight data was deleted. Backups in ${HL_BACKUPS} (if any) were left alone. Docker itself is still installed."
+    else
+        echo "Data kept. To install again with it: run the install command again."
+        echo "To delete it later: docker volume rm ${VOLUMES[*]} && sudo rm ${HL_ENV}"
+        echo "Docker itself is still installed."
+    fi
+}
+
+usage() { sed -n '2,17p' "$(readlink -f "${BASH_SOURCE[0]}")" | sed 's/^# \{0,1\}//'; }
+
+case "${1:-help}" in
+    status) shift; cmd_status "$@" ;;
+    version|--version) shift; cmd_version ;;
+    setup-code) shift; cmd_setup_code ;;
+    enroll-token) shift; need_install; dc exec -T server /app/hostlight-server enrollment-token create "$@" ;;
+    logs) shift; need_install; dc logs "$@" ;;
+    backup) shift; cmd_backup "$@" ;;
+    restore) shift; cmd_restore "$@" ;;
+    upgrade) shift; cmd_upgrade "$@" ;;
+    rollback) shift; cmd_rollback "$@" ;;
+    uninstall) shift; cmd_uninstall "$@" ;;
+    compose) shift; need_install; dc "$@" ;;
+    help|-h|--help) usage ;;
+    *) usage >&2; exit 2 ;;
+esac
