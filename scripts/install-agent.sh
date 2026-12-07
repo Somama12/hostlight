@@ -67,8 +67,12 @@ case "${token}" in
 esac
 command -v systemctl >/dev/null 2>&1 || [ "${start}" = false ] || echo "warning: systemctl not found; the agent will be installed but not started" >&2
 
+if ! command -v curl >/dev/null 2>&1; then
+    [ -n "${pkg_dir}" ] || die "curl is required to download the agent (or use --package-dir)"
+    [ "${check_server}" = false ] || echo "warning: curl not found; skipping the server check" >&2
+    check_server=false
+fi
 if [ "${check_server}" = true ]; then
-    command -v curl >/dev/null 2>&1 || die "curl is required"
     say "Checking that ${server} answers"
     # Same TLS verification as the agent: a certificate problem shows up here, before anything is installed.
     if ! curl -fsS -o /dev/null --retry 3 --retry-delay 2 --retry-connrefused --connect-timeout 10 --max-time 30 "${server}/healthz" 2>"${TMPDIR:-/tmp}/hostlight-check.$$"; then
