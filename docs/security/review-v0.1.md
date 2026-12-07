@@ -5,7 +5,24 @@ Reviewed 2026-12-06 against the threat model in
 the code and with the tests named below. This is a self-review by the project,
 not an independent audit or a penetration test.
 
-## Fixed in this review
+## Follow-up review, 2026-12-07
+
+Done as part of the pre-release end-to-end validation, again by reading the code
+and testing; still a self-review, not an independent audit.
+
+| Issue | Fix | Test |
+|---|---|---|
+| Password hashes used ASP.NET Core's default of 100,000 PBKDF2-HMAC-SHA512 iterations, below the current OWASP recommendation | 210,000 iterations; existing hashes are upgraded at the next successful sign-in | `PasswordHashingTests` (integration) |
+| Alert rule label filters and metric names were passed to ClickHouse as HTTP query parameters without TSV escaping, so a value containing a tab, backslash or escape sequence (such as a mount point with `\040`) silently never matched | Values are escaped before sending. They never reached the SQL text, so this was a correctness bug, not an injection | `MetricFilterEscapingTests` (integration) |
+| During a PostgreSQL outage agents received HTTP 500 and dropped data, and the sign-in page showed a bare error | Last-known-good key cache (24 h, used only while PostgreSQL is unreachable, dropped on revocation); 503 with `Retry-After`; clear message in the UI | `PostgresOutageTests` (integration, real outage through a TCP proxy) |
+| Compose: the server container kept Docker's default Linux capabilities; the session cookie's `Secure` flag had to be set by hand behind TLS | `cap_drop: [ALL]` (the server needs none); `Auth__SecureCookie` empty by default, so the flag follows the request scheme reported by a trusted proxy, and `HOSTLIGHT_SECURE_COOKIE=true` still forces it | Compose stack and e2e suite run with these settings |
+
+Re-checked with no change needed: authorization of every admin-only endpoint
+(viewer gets 403, covered by integration tests), the SSRF policy, CSRF header,
+session expiry, audit events for sign-ins and changes, and that no secret
+values appear in logs or API responses.
+
+## Fixed in the first review (2026-12-06)
 
 | Issue | Fix | Test |
 |---|---|---|

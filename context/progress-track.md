@@ -473,3 +473,6 @@ Status: in progress (2026-12-06). Benchmarks paused at the maintainer's request
   restore, docs; benchmark suite built, runs paused. API keys for OpenTelemetry SDKs and Collectors. Audit log. Log retention in the UI. JSON log parsing. Repeat notifications. Log-search alerts.
 - 2026-12-06: Firefox and WebKit cross-browser e2e pass merged (PR #18).
 - 2026-12-07: Maintainer set the Code of Conduct contact and accepted ADR-018; benchmarks stay paused.
+- 2026-12-07: Pre-release validation (PR #20): independent end-to-end test by a fresh agent, fixes for
+  every failure it found (PostgreSQL outage data loss, notification order, outage error pages, install
+  docs), follow-up security review, README and documentation overhaul with real screenshots.
