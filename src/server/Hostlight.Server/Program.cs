@@ -25,6 +25,7 @@ var pgConnection = config.GetConnectionString("Postgres")
 
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddProblemDetails();
+builder.Services.AddExceptionHandler<UnavailableExceptionHandler>();
 builder.Services.AddMemoryCache(o => o.SizeLimit = 100_000);
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower);
 builder.Services.AddHostlightPostgres(pgConnection);

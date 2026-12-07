@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using Google.Protobuf;
 using Grpc.Core;
 using Hostlight.ControlPlane;
+using Hostlight.Domain;
 using Hostlight.Storage.ClickHouse;
 using OpenTelemetry.Proto.Collector.Metrics.V1;
 
@@ -14,8 +15,19 @@ public sealed class OtlpGrpcService(AgentAuthenticator auth, MetricsIngestor ing
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
-        var principal = await auth.AuthenticateAsync(context.RequestHeaders.GetValue("authorization"), context.CancellationToken).ConfigureAwait(false)
-            ?? throw new RpcException(new Status(StatusCode.Unauthenticated, "A valid agent key is required (authorization: Bearer ...)."));
+        IngestPrincipal? principal;
+        try
+        {
+            principal = await auth.AuthenticateAsync(context.RequestHeaders.GetValue("authorization"), context.CancellationToken).ConfigureAwait(false);
+        }
+        catch (CredentialStoreUnavailableException)
+        {
+            throw new RpcException(new Status(StatusCode.Unavailable, "The server cannot check credentials right now; retry later."));
+        }
+        if (principal is null)
+        {
+            throw new RpcException(new Status(StatusCode.Unauthenticated, "A valid agent key is required (authorization: Bearer ...)."));
+        }
         var token = $"{principal.Id:N}-sha256-{Convert.ToHexStringLower(SHA256.HashData(request.ToByteArray()))}";
         IngestResult result;
         try

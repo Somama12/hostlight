@@ -187,6 +187,47 @@ func TestSenderDropsOnPermanentError(t *testing.T) {
 	}
 }
 
+// A server whose database is briefly down may answer 500; the batch must be kept
+// and retried (regression: metrics were lost during a PostgreSQL outage), but not forever.
+func TestSenderRetriesServerErrorForALimitedTime(t *testing.T) {
+	fs := &fakeServer{statuses: []int{500, 500, 200}}
+	srv := httptest.NewServer(fs)
+	defer srv.Close()
+	q := NewBuffer(1<<20, time.Hour)
+	q.Push(Batch{ID: "a", Body: []byte("x"), Points: 4, Created: time.Now()})
+	var sleeps []time.Duration
+	s := newSender(srv.URL, q, &sleeps)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { s.Run(ctx); close(done) }()
+	deadline := time.Now().Add(5 * time.Second)
+	for s.Stats.SentBatches.Load() == 0 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	cancel()
+	<-done
+	if s.Stats.SentPoints.Load() != 4 || s.Stats.RejectedPoints.Load() != 0 || s.Stats.FailedSends.Load() != 2 {
+		t.Fatalf("sent=%d rejected=%d failed=%d", s.Stats.SentPoints.Load(), s.Stats.RejectedPoints.Load(), s.Stats.FailedSends.Load())
+	}
+
+	// Past ServerErrorRetry the batch is given up.
+	srv2 := httptest.NewServer(&fakeServer{statuses: []int{500, 500}})
+	defer srv2.Close()
+	q2 := NewBuffer(1<<20, time.Hour)
+	q2.Push(Batch{ID: "poison", Body: []byte("x"), Points: 2, Created: time.Now()})
+	s2 := newSender(srv2.URL, q2, &sleeps)
+	clock := time.Unix(1000, 0)
+	s2.now = func() time.Time { return clock }
+	s2.ServerErrorRetry = time.Minute
+	if left := s2.Flush(context.Background()); left != 1 {
+		t.Fatalf("first 500 must keep the batch, left = %d", left)
+	}
+	clock = clock.Add(2 * time.Minute)
+	if left := s2.Flush(context.Background()); left != 0 || s2.Stats.RejectedPoints.Load() != 2 {
+		t.Fatalf("after the retry window: left = %d rejected = %d", left, s2.Stats.RejectedPoints.Load())
+	}
+}
+
 func TestSenderFlushStopsOnRetryableError(t *testing.T) {
 	srv := httptest.NewServer(&fakeServer{statuses: []int{503}})
 	defer srv.Close()
