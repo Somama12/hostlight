@@ -17,9 +17,9 @@
 ## Checklist
 
 - [ ] Tests added or updated, and they pass locally
-- [ ] Relevant `context/` files updated (`progress-track.md` at minimum for milestone work)
-- [ ] ADR added to `context/system-design.md` if this changes architecture
-- [ ] UI changes follow `context/theme.md` tokens (screenshots attached)
+- [ ] Documentation updated (README, `docs/`, CHANGELOG) where behavior changes
+- [ ] ADR added or updated in `docs/architecture/decisions.md` if this changes architecture
+- [ ] UI changes follow `docs/development/ui-design.md` tokens (screenshots attached)
 - [ ] No secrets, credentials or personal data in the diff
 - [ ] Commits follow Conventional Commits and are signed off (DCO)
 

@@ -12,7 +12,7 @@ public sealed record Transition(string State, DateTimeOffset ActiveSince, DateTi
 }
 
 /// <summary>
-/// The per-instance alert state machine (system-design.md section 8, ADR-017). Pure: the
+/// The per-instance alert state machine (ADR-017). Pure: the
 /// evaluator feeds it the previous state and this tick's observation.
 /// <list type="bullet">
 /// <item>ok → pending when the condition holds; pending → firing once it held for the rule's "for" duration (at once when 0).</item>

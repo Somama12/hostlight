@@ -1,7 +1,7 @@
 # Repository settings
 
-GitHub settings for `Somama12/hostlight`. Everything below was applied on
-2026-12-05 unless marked otherwise.
+Recommended GitHub settings for the Hostlight repository, for maintainers and
+for anyone running a fork with the same CI.
 
 ## Branch protection for `main`
 
@@ -42,5 +42,4 @@ the templates are used.
 ## Hardening follow-ups
 
 * Pin third-party GitHub Actions to full commit SHAs (Dependabot keeps them
-  updated). Tags are used in the first commit because the SHAs could not be
-  verified from the environment the files were written in.
+  updated); workflows currently reference version tags.

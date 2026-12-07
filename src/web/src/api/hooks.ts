@@ -32,7 +32,7 @@ export function useTimeseries(id: string, query: TimeseriesQuery, refetchInterva
     queryKey: ['timeseries', id, query],
     queryFn: ({ signal }) => api.timeseries(id, query, signal),
     refetchInterval: refetchInterval || false,
-    // Charts keep the previous data while refreshing (theme.md section 8).
+    // Charts keep the previous data while refreshing (ui-design.md section 8).
     placeholderData: keepPreviousData,
     retry,
   });

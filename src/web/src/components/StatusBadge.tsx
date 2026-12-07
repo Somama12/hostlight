@@ -9,7 +9,7 @@ const STATUS: Record<HostStatus, { label: string; cls: string; Icon: typeof Circ
   revoked: { label: 'Revoked', cls: 'badge-muted', Icon: CircleMinus, hint: 'Agent key revoked' },
 };
 
-/** Status is always icon + text, never color alone (theme.md section 2.2). */
+/** Status is always icon + text, never color alone (ui-design.md section 2.2). */
 export function StatusBadge({ status }: { status: HostStatus }) {
   const s = STATUS[status] ?? STATUS.offline;
   return (

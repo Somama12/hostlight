@@ -1,16 +1,15 @@
 # Release checklist
 
 For every release. Items marked **maintainer** need a person with admin rights
-on the repository; nothing is tagged or published without the maintainer's go.
-Status for v0.1.0 is tracked in [`v0.1-status.md`](v0.1-status.md).
+on the repository; nothing is tagged or published without a maintainer's go.
 
 ## 1. Ready to tag
 
-- [ ] All milestone pull requests merged to `main`; CI green on `main`
+- [ ] All pull requests for the release merged to `main`; CI green on `main`
       (lint, secret scan, agent, server unit + integration, web, end to end,
       packages + install + backup/restore).
-- [ ] `context/progress-track.md` updated; every ADR the release relies on is
-      **Accepted**.
+- [ ] Every ADR the release relies on is **Accepted** in
+      [`docs/architecture/decisions.md`](../architecture/decisions.md).
 - [ ] Security review for the release written (`docs/security/`); open gaps
       listed in the known limitations.
 - [ ] Benchmarks run on the reference VM (**Actions > Benchmarks**), report
@@ -45,7 +44,7 @@ Status for v0.1.0 is tracked in [`v0.1-status.md`](v0.1-status.md).
 - [ ] **Maintainer** publishes the draft release.
 - [ ] **Maintainer** makes the GHCR package public if the repository is public
       (packages start private).
-- [ ] Announce (optional, maintainer's call).
+- [ ] Announce (optional).
 
 ## 5. After
 

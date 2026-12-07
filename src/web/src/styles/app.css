@@ -1035,7 +1035,7 @@ fieldset.form-grid {
   gap: var(--space-1);
 }
 
-/* ---------- Responsive (theme.md section 9) ---------- */
+/* ---------- Responsive (ui-design.md section 9) ---------- */
 @media (max-width: 1279px) {
   .shell {
     grid-template-columns: 56px 1fr;

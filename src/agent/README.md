@@ -1,8 +1,9 @@
 # hostlight-agent
 
 Go agent that collects Linux host metrics and logs (files and journald) and
-sends them to a Hostlight server as OTLP/HTTP protobuf (gzip). See `context/system-design.md` sections 3.2, 4.2
-and 7 for the design.
+sends them to a Hostlight server as OTLP/HTTP protobuf (gzip). Design decisions:
+ADR-002, ADR-013, ADR-015 and ADR-018 in
+[`docs/architecture/decisions.md`](../../docs/architecture/decisions.md).
 
 ## Build and test
 

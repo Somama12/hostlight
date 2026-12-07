@@ -1,7 +1,7 @@
 <!--
   Server settings for small machines (2 vCPU / 4 GB target). ClickHouse defaults
-  assume a dedicated large server. Values here will be revisited with load tests
-  in milestone M1 (see context/system-design.md, section 13).
+  assume a dedicated large server. Revisit these values with the benchmark
+  suite in bench/ (see ADR-012 in docs/architecture/decisions.md).
 -->
 <clickhouse>
     <logger>

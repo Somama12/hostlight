@@ -1,9 +1,9 @@
 # API reference
 
 JSON in `snake_case`, timestamps in ISO-8601 UTC, errors as RFC 9457 problem
-details (with a `trace_id` correlation id). Design: sections 4.3 and 5 of
-[`context/system-design.md`](../../context/system-design.md). A generated
-OpenAPI document is still to come.
+details (with a `trace_id` correlation id). Design decisions behind the API are
+in the [architecture decision records](../architecture/decisions.md). A
+generated OpenAPI document is still to come.
 
 ## Authentication (ADR-016)
 

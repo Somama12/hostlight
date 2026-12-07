@@ -7,7 +7,7 @@ const SEVERITY: Record<Severity, { label: string; cls: string; Icon: typeof Flam
   info: { label: 'Info', cls: 'badge-muted', Icon: Info },
 };
 
-/** Icon plus text, never color alone (theme.md section 2.2). */
+/** Icon plus text, never color alone (ui-design.md section 2.2). */
 export function SeverityBadge({ severity }: { severity: Severity }) {
   const s = SEVERITY[severity] ?? SEVERITY.info;
   return (

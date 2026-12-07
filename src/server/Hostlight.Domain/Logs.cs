@@ -1,6 +1,6 @@
 namespace Hostlight.Domain;
 
-/// <summary>One stored log record (ClickHouse table <c>logs</c>, system-design.md section 6.1).</summary>
+/// <summary>One stored log record (ClickHouse table <c>logs</c>, ADR-018).</summary>
 public sealed record LogRow
 {
     public required string TenantId { get; init; }

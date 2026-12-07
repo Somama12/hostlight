@@ -1,6 +1,6 @@
 namespace Hostlight.Ingestion;
 
-/// <summary>Limits applied to every OTLP request (system-design.md section 12).</summary>
+/// <summary>Limits applied to every OTLP request (docs/security/threat-model.md).</summary>
 public sealed class IngestionOptions
 {
     public const string Section = "Ingestion";

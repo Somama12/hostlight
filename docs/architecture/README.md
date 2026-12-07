@@ -36,5 +36,7 @@ flowchart LR
 | ClickHouse | 26.8 | Metric series and samples (15 days), logs with a text index (7 days by default) |
 | PostgreSQL | 18 | Control plane: users and sessions, agents and keys, alert rules, state, history, channels, outbox, audit log |
 
-The full design, data flows, failure handling and the 18 architecture decision
-records are in [`context/system-design.md`](../../context/system-design.md).
+Why it is built this way: the
+[architecture decision records](decisions.md). Security design: the
+[threat model](../security/threat-model.md). Web UI rules: the
+[UI design system](../development/ui-design.md).

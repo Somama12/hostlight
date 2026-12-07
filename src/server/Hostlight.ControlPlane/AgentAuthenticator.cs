@@ -9,7 +9,7 @@ namespace Hostlight.ControlPlane;
 /// <summary>
 /// Resolves agent keys (hlak_) and ingest keys (hlik_) to principals. Results are cached (60 s for valid keys,
 /// 10 s for invalid ones) so ingestion does not query PostgreSQL per request and
-/// keeps working through short PostgreSQL outages (system-design.md section 14).
+/// keeps working through short PostgreSQL outages.
 /// A revoked agent key therefore stops working within 60 s; a revoked ingest key at once on the
 /// server that revoked it (<see cref="IngestKeyService.RevokeAsync"/>) and within 60 s elsewhere.
 /// <para>

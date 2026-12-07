@@ -3,16 +3,29 @@
 Thank you for your interest. Hostlight is pre-release: the most useful
 contributions right now are well-described issues from trying it (install
 problems, wrong numbers, confusing screens), fixes with tests, and feedback on
-the design in [`context/system-design.md`](context/system-design.md).
+the [architecture decisions](docs/architecture/decisions.md).
+
+## Scope and non-goals
+
+Hostlight is self-hosted observability for small teams: host metrics, logs and
+alerts first, with distributed tracing and more on the
+[roadmap](README.md#roadmap). It is not trying to be, for now:
+
+* a replacement for every feature of a large commercial platform;
+* Kubernetes-first, or a multi-tenant SaaS;
+* continuous profiling, real-user monitoring and session replay, synthetic
+  monitoring, or security analytics (SIEM);
+* built around a proprietary query language;
+* split into an open core and an "enterprise edition": core features stay in
+  the open-source project.
 
 ## Before you start
 
-* Read [`context/project-overview.md`](context/project-overview.md) for scope and
-  non-goals, and [`context/progress-track.md`](context/progress-track.md) for what
-  is in progress.
+* Read the scope above and the [roadmap](README.md#roadmap).
 * For anything larger than a small fix, open an issue first so we can agree on the
   approach before you write code.
-* Architectural changes require an ADR in `context/system-design.md`.
+* Architectural changes need a new or updated record in
+  [`docs/architecture/decisions.md`](docs/architecture/decisions.md).
 
 ## Workflow
 
@@ -22,7 +35,7 @@ the design in [`context/system-design.md`](context/system-design.md).
 3. Write tests. A change is not done until it has tests that exercise real
    behavior, including failure paths.
 4. Run the checks locally (see [`docs/development/`](docs/development/README.md)).
-5. Update documentation and the relevant `context/` files in the same pull request.
+5. Update the documentation in the same pull request.
 6. Open a pull request using the template.
 
 ## Commit messages
@@ -55,7 +68,7 @@ This adds a `Signed-off-by:` line with your name and email. We do not require a 
   `gofmt` and `go vet` for Go, ESLint and Prettier for TypeScript.
 * Handle errors explicitly; do not swallow exceptions.
 * Never commit secrets, credentials or personal data.
-* Frontend changes must use the tokens in [`context/theme.md`](context/theme.md).
+* Frontend changes must follow the [UI design system](docs/development/ui-design.md) and use its tokens.
 
 ## Reporting bugs and requesting features
 

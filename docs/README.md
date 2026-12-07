@@ -20,6 +20,7 @@
 | [OpenTelemetry](deployment/opentelemetry.md) | Sending metrics and logs from SDKs and Collectors |
 | [Server command line](reference/cli.md) | `enrollment-token`, `agents`, `ingest-keys`, `users` |
 | [API reference](api/README.md) | REST API, OTLP endpoints, webhook payload |
+| [Threat model](security/threat-model.md) | Trust boundaries, threats and how they are mitigated |
 | [Security review](security/review-v0.1.md) | What was checked, what was fixed, open risks |
 | [Known limitations](release/v0.1-known-limitations.md) | What v0.1 does not do |
 
@@ -27,9 +28,9 @@
 
 | | |
 |---|---|
-| [Architecture](architecture/README.md) | Components, data flow, decisions |
+| [Architecture](architecture/README.md) | Components and data flow |
+| [Architecture decisions](architecture/decisions.md) | Why Hostlight is built the way it is (ADR-001 to ADR-018) |
 | [Development](development/README.md) | Building, testing, running locally |
-| [Release](release/checklist.md) | Release checklist and v0.1 status |
-
-The `context/` folder holds the engineering source of truth (design, decisions,
-progress); these guides are written for people installing and using Hostlight.
+| [UI design system](development/ui-design.md) | Tokens and rules for the web UI |
+| [Benchmarks](../bench/README.md) | The performance benchmark suite |
+| [Release](release/checklist.md) | Release checklist |

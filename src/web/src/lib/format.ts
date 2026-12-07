@@ -1,4 +1,4 @@
-// Number formatting for values, axes and tooltips. Bytes use IEC units (theme.md section 7).
+// Number formatting for values, axes and tooltips. Bytes use IEC units (ui-design.md section 7).
 
 const IEC = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB'];
 const NO_DATA = '—';

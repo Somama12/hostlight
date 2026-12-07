@@ -4,10 +4,9 @@ An automated, reproducible benchmark suite for Hostlight, plus the same
 workloads against open-source alternatives. Results of a run are in
 `results.json` (machine-readable, used for regression checks) and `report.md`.
 
-> Status (2026-12-06): built and smoke-tested locally with short phases. The
-> full run on the 2-vCPU reference VM, the comparison with alternatives and the
-> v0.1 baseline (`bench/baselines/v0.1.0.json`) are paused at the maintainer's
-> request, so no published numbers exist yet.
+> Status: the suite is built and smoke-tested with short phases. No full run on
+> the 2-vCPU reference VM has been published yet, so there are no benchmark
+> numbers and no baseline (`bench/baselines/`) so far.
 
 ## What runs
 

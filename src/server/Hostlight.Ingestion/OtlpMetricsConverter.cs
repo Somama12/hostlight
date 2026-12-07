@@ -15,7 +15,7 @@ public sealed record ConversionResult(IReadOnlyList<SeriesRow> Series, IReadOnly
 
 /// <summary>
 /// Converts OTLP metrics into series and sample rows. Gauges and sums are
-/// supported (ADR-003, M1); histogram types are refused and reported back as
+/// supported (ADR-003); histogram types are refused and reported back as
 /// partial success until they are implemented.
 /// </summary>
 public static class OtlpMetricsConverter

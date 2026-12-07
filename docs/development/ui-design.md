@@ -1,10 +1,14 @@
-# Design System
+# UI design system
 
-> Visual identity and design rules for the Hostlight web UI. All frontend code
-> uses these tokens. Do not introduce colors, sizes, spacing or radii that are not
-> defined here; add them here first, with a reason.
+Visual rules for the Hostlight web UI. The tokens are implemented in
+[`src/web/src/styles/tokens.css`](../../src/web/src/styles/tokens.css); frontend
+code uses only those tokens. To add a color, size, spacing or radius, add the
+token here and in `tokens.css` in the same pull request, with a reason.
 
-Last updated: 2026-12-06 · Status: in use since M2 (`src/web/src/styles/tokens.css` mirrors these tokens)
+Section numbers are referenced from code comments (for example "ui-design.md
+section 8"), so keep them stable. A few rules describe things the UI does not have yet
+(light theme, toasts, modals, a sidebar collapse toggle, editable dashboards,
+an environment selector); they apply when those are built.
 
 ## 1. Brand identity
 
@@ -17,14 +21,11 @@ Last updated: 2026-12-06 · Status: in use since M2 (`src/web/src/styles/tokens.
   4. Every state is designed: loading, empty, error, partial data.
 * **Inspiration, not imitation:** information density of Datadog and Grafana,
   restraint of Linear and Vercel. We copy no branding, layouts or assets.
-* **Logo (to design):** a simple mark suggesting a flash of light or a signal
-  pulse. Monochrome first; works at 16 px.
 
 ## 2. Color
 
-Dark theme is the default. Light theme follows the same token names (M2+).
-Contrast ratios below were computed with the WCAG 2.x relative luminance
-formula on 2026-12-05.
+Dark theme is the default (a light theme is not built yet; it will use the same
+token names). Contrast ratios below use the WCAG 2.x relative luminance formula.
 
 ### 2.1 Neutrals (dark)
 
@@ -74,19 +75,12 @@ does not repaint the others.
 | 6 | `--chart-6` | `#0AAC23` | green |
 | 7 | `--chart-7` | `#9887EF` | violet |
 
-**Changed in M2 (2026-12-05).** The draft palette was checked with a palette
-validator (OKLCH lightness band, chroma floor, color-vision-deficiency
-separation, normal-vision separation, contrast) against `--color-bg-surface`
-and failed: all eight colors were too light for a dark surface (OKLCH L 0.70 to
-0.79, band 0.48 to 0.70) and `#D4B26A` read as gray (chroma 0.099). The palette
-above is a validated dark-mode set; results on `#12151A`: all inside the
-lightness band, chroma ≥ 0.1, worst adjacent pair ΔE 10.1 under deuteranopia
-(target ≥ 8) and 21.1 for normal vision (floor 15), all ≥ 3:1 contrast. The
-first three slots also pass all-pairs (for charts where every series can
-touch). An eighth red slot was dropped because red is reserved for
-`--color-error`; slot 6 green sits next to `--color-ok`, which is acceptable in
-dark mode because status is never color alone. Beyond 7 series, colors repeat
-as dashed lines; prefer "top N + other".
+The palette was checked against `--color-bg-surface` with a palette validator:
+every color sits inside the OKLCH lightness band for a dark surface with chroma
+of at least 0.1, the worst adjacent pair is ΔE 10.1 under deuteranopia (target
+8 or more) and 21.1 for normal vision, and every color has at least 3:1
+contrast. Red is left out because it is reserved for `--color-error`. Beyond 7
+series, colors repeat as dashed lines; prefer "top N + other".
 
 Thresholds on charts use `--color-warn` and `--color-error` as dashed lines, never
 as series colors.
@@ -192,35 +186,3 @@ pages must be usable on a phone for on-call.
 WCAG 2.2 AA target: text contrast ≥ 4.5:1, UI and graphics ≥ 3:1, full keyboard
 navigation, visible focus, screen-reader labels for charts (summary text and a
 data table alternative), no information by color alone.
-
-## Change log
-
-* 2026-12-05: Initial draft.
-* 2026-12-05 (M2): chart palette replaced after validation (section 2.3); tokens
-  implemented in the web app. Shell, controls, stat tiles, badges, panels,
-  charts and tables follow sections 6 to 9. Not built yet: light theme, toasts,
-  modals, collapsible sidebar toggle (the sidebar collapses by width only).
-* 2026-12-06 (M2.1): sign-in and setup pages (a centered 420 px card on the
-  canvas), form fields (label above, hint or error below, `aria-invalid` and
-  `aria-describedby` wired), primary button (accent background, `accent-fg`
-  text, 6.5:1 contrast), danger button (error-colored text and border, 5.5:1, used only
-  in a two-step inline confirmation instead of a modal), success callout, user
-  menu at the right of the top bar (display name, role badge, sign-out), and an
-  "Administration" sidebar group shown to admins only. No new tokens.
-* 2026-12-06 (M4 alerting): "Alerting" sidebar group (Alerts, Rules, Silences,
-  and Channels for admins) with a firing count in an error-colored pill next to
-  "Alerts"; severity badges (critical = error, warning = warn, info = muted) and
-  alert state badges (firing, pending, no data, OK), always icon + text; an
-  error-tinted callout listing the alerts of a host above its charts; inline
-  forms inside a table row (silence an alert) and checkbox lists for hosts and
-  channels. Viewers see the rule editor read-only (disabled fieldset). No new
-  tokens.
-* 2026-12-06 (M3 logs): "Logs" sidebar group with "Log search". Log records in
-  JetBrains Mono, one line each with time, level label (fatal and error = error,
-  fatal also bold; warn = warn, info = info, debug and trace = tertiary text;
-  always as text), host,
-  service and body; a click expands attributes in a key/value grid with
-  "filter by" buttons. Volume chart is a stacked bar chart using the level
-  colors. Live tail shows a pulsing "Live" dot with its label (static under reduced
-  motion)
-  with pause/resume and a dropped-lines note. No new tokens.

@@ -28,7 +28,7 @@ export interface RouterContext {
   queryClient: QueryClient;
 }
 
-/** Time range and refresh live in the URL so views can be shared (theme.md section 6). */
+/** Time range and refresh live in the URL so views can be shared (ui-design.md section 6). */
 export function validateSearch(search: Record<string, unknown>): DashboardSearch {
   return {
     range: isTimeRange(search.range) ? search.range : undefined,
@@ -222,7 +222,7 @@ export function makeRouter(queryClient: QueryClient, history?: RouterHistory) {
     context: { queryClient },
     defaultPreload: false,
     scrollRestoration: true,
-    // Never a bare framework error or a blank page: explain and offer a retry (theme.md section 8).
+    // Never a bare framework error or a blank page: explain and offer a retry (ui-design.md section 8).
     defaultErrorComponent: AuthCheckFailed,
     defaultPendingComponent: SessionPending,
     defaultPendingMs: 300,

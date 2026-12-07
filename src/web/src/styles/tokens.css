@@ -1,4 +1,4 @@
-/* Design tokens from context/theme.md. Add tokens there first, with a reason. */
+/* Design tokens from docs/development/ui-design.md. Add tokens there first, with a reason. */
 :root {
   color-scheme: dark;
 
@@ -20,7 +20,7 @@
   --color-info: #4ea8de;
   --color-muted: #858e9c;
 
-  /* Categorical chart palette (validated for the dark surface, see theme.md 2.3). */
+  /* Categorical chart palette (validated for the dark surface, see ui-design.md 2.3). */
   --chart-1: #338ced;
   --chart-2: #e76624;
   --chart-3: #00a888;
