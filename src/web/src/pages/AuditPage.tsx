@@ -52,8 +52,15 @@ export function actionText(action: string) {
   return ACTION_TEXT[action] ?? action;
 }
 
+const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
+
+/** Timestamps in details read like the rest of the page, not as raw ISO 8601. */
+export function detailValue(v: unknown): string {
+  return typeof v === 'string' && ISO_TIME.test(v) ? formatDateTime(v) : String(v);
+}
+
 function Details({ e }: { e: AuditEvent }) {
-  const parts = Object.entries(e.details ?? {}).map(([k, v]) => `${k.replace(/_/g, ' ')}: ${v}`);
+  const parts = Object.entries(e.details ?? {}).map(([k, v]) => `${k.replace(/_/g, ' ')}: ${detailValue(v)}`);
   if (parts.length === 0) return null;
   return <span className="muted">{parts.join(' · ')}</span>;
 }
