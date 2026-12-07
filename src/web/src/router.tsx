@@ -1,7 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { createRootRouteWithContext, createRoute, createRouter, Outlet, redirect, type RouterHistory } from '@tanstack/react-router';
 import { setUnauthorizedHandler } from './api/client';
-import { AuthCheckFailed, Shell, NotFound } from './components/Shell';
+import { AuthCheckFailed, SessionPending, Shell, NotFound } from './components/Shell';
 import { AccountPage } from './pages/AccountPage';
 import { AlertRuleEditPage, AlertRulesPage } from './pages/AlertRulesPage';
 import { AlertsPage } from './pages/AlertsPage';
@@ -50,6 +50,7 @@ export const loginRoute = createRoute({
     if (session.user) throw redirect({ href: safeRedirect(search.redirect) });
   },
   component: LoginPage,
+  errorComponent: AuthCheckFailed,
 });
 
 const setupRoute = createRoute({
@@ -60,6 +61,7 @@ const setupRoute = createRoute({
     if (!session.setup_required) throw redirect({ to: session.user ? '/hosts' : '/login' });
   },
   component: SetupPage,
+  errorComponent: AuthCheckFailed,
 });
 
 /** Everything behind sign-in. */
@@ -214,7 +216,17 @@ const routeTree = rootRoute.addChildren([
 ]);
 
 export function makeRouter(queryClient: QueryClient, history?: RouterHistory) {
-  const router = createRouter({ routeTree, history, context: { queryClient }, defaultPreload: false, scrollRestoration: true });
+  const router = createRouter({
+    routeTree,
+    history,
+    context: { queryClient },
+    defaultPreload: false,
+    scrollRestoration: true,
+    // Never a bare framework error or a blank page: explain and offer a retry (theme.md section 8).
+    defaultErrorComponent: AuthCheckFailed,
+    defaultPendingComponent: SessionPending,
+    defaultPendingMs: 300,
+  });
   // A 401 from any API call means the session ended (expired, signed out elsewhere,
   // user deleted): forget cached data and go to sign-in, then come back here.
   setUnauthorizedHandler(() => {

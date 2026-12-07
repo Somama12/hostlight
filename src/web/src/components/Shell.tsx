@@ -232,6 +232,17 @@ export function AuthCheckFailed({ error }: ErrorComponentProps) {
   );
 }
 
+/** Shown while the session is being checked, so a slow server never leaves a blank page. */
+export function SessionPending() {
+  return (
+    <div className="auth-page">
+      <div className="auth-card" role="status" aria-live="polite">
+        <p className="muted">Checking your session…</p>
+      </div>
+    </div>
+  );
+}
+
 /** Number of firing alerts next to "Alerts" in the sidebar. */
 function FiringCount() {
   const q = useActiveAlerts();

@@ -105,6 +105,15 @@ describe('sign-in', () => {
     expect(screen.getByRole('button', { name: /retry/i })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Sign in' })).not.toBeInTheDocument();
   });
+
+  it('explains the problem on the sign-in page too, not a bare framework error', async () => {
+    // Regression (independent test T51): /login showed only "Something went wrong!".
+    mockApi({ 'GET /api/v1/auth/session': () => jsonResponse({ title: 'Service unavailable', detail: 'PostgreSQL is unavailable' }, 503) });
+    renderAt('/login');
+    expect(await screen.findByText('Could not check your session')).toBeInTheDocument();
+    expect(screen.getByText('PostgreSQL is unavailable')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /retry/i })).toBeInTheDocument();
+  });
 });
 
 describe('first-run setup', () => {
