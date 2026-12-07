@@ -157,12 +157,21 @@ func (s *FileSource) close() {
 	}
 }
 
+// keys orders the tailers for reading: files rotated away first, because what is
+// left in them is older than anything in the files now at the watched paths, then
+// by key. Sorting by key alone made the order depend on inode numbers.
 func (s *FileSource) keys() []string {
 	keys := make([]string, 0, len(s.tailers))
 	for k := range s.tailers {
 		keys = append(keys, k)
 	}
-	sort.Strings(keys)
+	sort.Slice(keys, func(i, j int) bool {
+		gi, gj := s.tailers[keys[i]].gone, s.tailers[keys[j]].gone
+		if gi != gj {
+			return gi
+		}
+		return keys[i] < keys[j]
+	})
 	return keys
 }
 

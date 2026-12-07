@@ -488,3 +488,13 @@ esac
 		t.Fatalf("args: %q", lines)
 	}
 }
+
+func TestRotatedFilesAreReadFirst(t *testing.T) {
+	s := &FileSource{tailers: map[string]*tailer{
+		"file:1:10": {},
+		"file:1:2":  {gone: true},
+		"file:1:30": {},
+		"file:1:99": {gone: true},
+	}}
+	eq(t, s.keys(), "file:1:2", "file:1:99", "file:1:10", "file:1:30")
+}
