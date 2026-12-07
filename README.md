@@ -65,17 +65,17 @@ run (or pay for) a large monitoring platform:
 All screenshots are from a running Hostlight instance with real data: three
 agents on one 4-vCPU VM (`web-01` on the VM itself, `api-01` and `db-01` in
 containers, so their CPU and memory figures are the VM's), nginx serving real
-requests, and a demo service writing JSON logs.
+requests, and a demo service writing JSON logs. A small data disk on `web-01`
+was filled on purpose so that a disk alert fires. Captured 2026-12-07.
 
 | | |
 |---|---|
 | ![Hosts list with status, CPU, memory, fullest disk, load and uptime](docs/assets/screenshots/hosts.png) **Hosts**: every host with status and latest values | ![Host page with charts](docs/assets/screenshots/host-detail.png) **Host page**: stat tiles and charts for any time range |
-| ![Log search filtered to the checkout service](docs/assets/screenshots/logs-search.png) **Logs**: search, filters and volume chart | ![Live tail of nginx logs](docs/assets/screenshots/logs-live.png) **Live tail**: new lines within a second |
+| ![Log search filtered to the checkout service](docs/assets/screenshots/logs-search.png) **Logs**: search, filters and volume chart | ![Live tail of logs from all hosts](docs/assets/screenshots/logs-live.png) **Live tail**: new lines within a second |
 | ![Active alerts](docs/assets/screenshots/alerts-active.png) **Alerts**: what is firing, where, and since when | ![Alert rule editor](docs/assets/screenshots/alert-rule-editor.png) **Rule editor**: the rule as a sentence while you type |
 | ![Alert rules list](docs/assets/screenshots/alert-rules.png) **Rules**: state and last check of every rule | ![Notification channels](docs/assets/screenshots/alert-channels.png) **Channels**: email, Slack, Teams and webhooks |
 
 More: [sign-in](docs/assets/screenshots/login.png),
-[alert history](docs/assets/screenshots/alerts-history.png),
 [audit log](docs/assets/screenshots/audit-log.png),
 [log record details](docs/assets/screenshots/logs-detail.png).
 
