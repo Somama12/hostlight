@@ -64,6 +64,10 @@ if (Cli.IsCommand(args))
     // Commands print their own clear messages; EF Core's exception logs (with stack traces,
     // e.g. for a duplicate user name) would bury them.
     builder.Logging.AddFilter("Microsoft.EntityFrameworkCore", LogLevel.None);
+    // Standard output is the command's result (scripts read the token from it); logs go to
+    // standard error, and only warnings, since the command reports what it did itself.
+    builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?> { ["Logging:LogLevel:Default"] = "Warning" });
+    builder.Services.Configure<Microsoft.Extensions.Logging.Console.ConsoleLoggerOptions>(o => o.LogToStandardErrorThreshold = LogLevel.Trace);
     using var cliHost = builder.Build();
     return await Cli.RunAsync(args, cliHost.Services, Console.Out, Console.Error).ConfigureAwait(false);
 }

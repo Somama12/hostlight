@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AuditEvent, IngestKey, RetentionSettings, SessionResponse, User } from '../api/types';
 import { safeRedirect, passwordProblem } from '../lib/session';
 import { jsonResponse, renderAt } from '../test/render';
+import { AUTH_RETRY_MS } from '../components/Shell';
 
 // uPlot needs canvas and matchMedia, which jsdom lacks; charts are covered by the Playwright tests.
 vi.mock('../components/TimeSeriesChart', () => ({ TimeSeriesChart: () => null }));
@@ -104,6 +105,27 @@ describe('sign-in', () => {
     expect(await screen.findByText('Could not check your session')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /retry/i })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Sign in' })).not.toBeInTheDocument();
+  });
+
+  it('recovers by itself when the server can check sessions again', async () => {
+    // Regression (independent retest N1): the page stayed on the error until Retry was clicked.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      let down = true;
+      mockApi({
+        'GET /api/v1/auth/session': () =>
+          down ? jsonResponse({ title: 'Service unavailable', detail: 'PostgreSQL is unavailable' }, 503) : session({ user: viewer })(),
+        'GET /api/v1/hosts': emptyHosts,
+      });
+      const { router } = renderAt('/hosts');
+      expect(await screen.findByText('Could not check your session')).toBeInTheDocument();
+      down = false;
+      await vi.advanceTimersByTimeAsync(AUTH_RETRY_MS + 100);
+      await waitFor(() => expect(screen.queryByText('Could not check your session')).not.toBeInTheDocument());
+      expect(router.state.location.pathname).toBe('/hosts');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('explains the problem on the sign-in page too, not a bare framework error', async () => {

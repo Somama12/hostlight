@@ -1,7 +1,7 @@
 import { useIsFetching, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, Outlet, useMatchRoute, useNavigate, useRouter, useSearch, type ErrorComponentProps } from '@tanstack/react-router';
 import { Activity, Bell, BellOff, ChevronRight, Clock, Database, FileClock, KeyRound, ListChecks, LogOut, RefreshCw, ScrollText, Send, Server, UserRound, Users } from 'lucide-react';
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { DEFAULT_RANGE, DEFAULT_REFRESH, REFRESH_INTERVALS, TIME_RANGES, isRefreshInterval, type TimeRange } from '../lib/time';
 import { forgetSession, isAdmin, sessionQuery } from '../lib/session';
 import type { DashboardSearch } from '../router';
@@ -213,20 +213,26 @@ function UserMenu() {
 }
 
 /** The session could not be checked (e.g. PostgreSQL down): say so, offer a retry, never a sign-in form. */
+/** How often the session check is retried while the server cannot answer it. */
+export const AUTH_RETRY_MS = 10_000;
+
 export function AuthCheckFailed({ error }: ErrorComponentProps) {
   const router = useRouter();
   const queryClient = useQueryClient();
+  const retry = useCallback(() => {
+    queryClient.removeQueries({ queryKey: sessionQuery.queryKey });
+    void router.invalidate();
+  }, [queryClient, router]);
+  // A database outage is usually short: try again by itself, so the page recovers without a click.
+  useEffect(() => {
+    const id = window.setInterval(retry, AUTH_RETRY_MS);
+    return () => window.clearInterval(id);
+  }, [retry]);
   return (
     <div className="auth-page">
       <div className="auth-card">
-        <ErrorCallout
-          error={error}
-          title="Could not check your session"
-          onRetry={() => {
-            queryClient.removeQueries({ queryKey: sessionQuery.queryKey });
-            void router.invalidate();
-          }}
-        />
+        <ErrorCallout error={error} title="Could not check your session" onRetry={retry} />
+        <p className="muted auth-retry-note">Trying again every {AUTH_RETRY_MS / 1000} seconds.</p>
       </div>
     </div>
   );

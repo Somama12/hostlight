@@ -1366,3 +1366,7 @@ fieldset.form-grid {
 .kv dd {
   margin: 0;
 }
+.auth-retry-note {
+  margin-top: var(--space-3);
+  font-size: var(--text-sm);
+}

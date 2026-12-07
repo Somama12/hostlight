@@ -38,7 +38,7 @@ In the commands below, `DC` is `docker compose -f deploy/compose/compose.yaml`.
 
 | Symptom | Cause and fix |
 |---|---|
-| "Could not check your session" with a Retry button | PostgreSQL is unreachable. `$DC ps`, `$DC logs postgres`. Pages recover by themselves once it is back; no data from agents is lost (they retry). |
+| "Could not check your session" with a Retry button | PostgreSQL is unreachable. `$DC ps`, `$DC logs postgres`. The page tries again every 10 seconds and recovers by itself once it is back; no data from agents is lost (they retry). |
 | Host list shows a warning and charts show an error | ClickHouse is unreachable. `$DC ps`, `$DC logs clickhouse`. Agents buffer meanwhile; charts fill in afterwards. |
 | A chart has a gap | No samples arrived for that time (agent stopped, host down, network). |
 | Signed out unexpectedly | Sessions end after 12 hours idle or 7 days. With `HOSTLIGHT_SECURE_COOKIE=true` the cookie is only sent over HTTPS; open the HTTPS address, not `http://127.0.0.1:8080`. |

@@ -1,5 +1,7 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Npgsql;
 
 namespace Hostlight.Storage.Postgres;
@@ -26,7 +28,13 @@ public static class ServiceCollectionExtensions
         // should become a clear 503 within a few seconds.
         services.AddDbContext<HostlightDbContext>(o => o
             .UseNpgsql(csb.ConnectionString, n => n.EnableRetryOnFailure(3, TimeSpan.FromSeconds(1), null))
-            .UseSnakeCaseNamingConvention());
+            .UseSnakeCaseNamingConvention()
+            // EF logs every failed connection and query at Error with a full stack trace: hundreds of
+            // ~13 KB entries a minute during a PostgreSQL outage. Callers already report outages (503s,
+            // warnings) and other failures still surface as exceptions, so keep these at Debug.
+            .ConfigureWarnings(w => w.Log(
+                (RelationalEventId.ConnectionError, LogLevel.Debug),
+                (CoreEventId.QueryIterationFailed, LogLevel.Debug))));
         return services;
     }
 }

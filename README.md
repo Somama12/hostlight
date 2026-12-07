@@ -121,7 +121,13 @@ Details and the 18 architecture decision records:
 
 You need a Linux machine with **Docker Engine 24+ and Compose v2** (2 vCPU and
 4 GB RAM is enough for a small fleet) and **Go 1.26+** to build the agent until
-packages are published.
+packages are published (an older Go downloads 1.26 by itself unless
+`GOTOOLCHAIN=local` is set).
+
+The Compose project is named `hostlight`. If this machine already runs a
+Hostlight stack you want to keep separate, add `-p <another-name>` to every
+`docker compose` command below and set `HOSTLIGHT_BIND` in
+`deploy/compose/.env` to another local address (for example `127.0.0.2`).
 
 ### 1. Start the server
 
@@ -154,9 +160,15 @@ HOSTLIGHT_ENROLLMENT_TOKEN=$TOKEN HOSTLIGHT_STATE_DIR=/tmp/hostlight-agent \
 HOSTLIGHT_LOG_FILES='/var/log/*.log' ./hostlight-agent run
 ```
 
-Within a minute the host appears on the **Hosts** page with live charts, and
-the `/var/log/*.log` files your user can read appear on the **Logs** page. Stop
-the agent with Ctrl+C.
+Within a minute the host appears on the **Hosts** page with live charts. The
+agent follows the `/var/log/*.log` files your user can read from their current
+end, so lines written from now on appear on the **Logs** page (set
+`start_at: beginning` to read existing lines, see the
+[logs guide](docs/guides/logs.md)). Stop the agent with Ctrl+C.
+
+The agent's identity comes from the machine ID: enrolling the same machine
+again (for example installing the package after this trial) replaces this
+agent's key, so stop the trial agent first.
 
 That is a local trial. For real hosts (HTTPS, packages, systemd), follow the
 [installation guide](docs/deployment/install.md).

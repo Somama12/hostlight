@@ -17,8 +17,11 @@ and testing; still a self-review, not an independent audit.
 | During a PostgreSQL outage agents received HTTP 500 and dropped data, and the sign-in page showed a bare error | Last-known-good key cache (24 h, used only while PostgreSQL is unreachable, dropped on revocation); 503 with `Retry-After`; clear message in the UI | `PostgresOutageTests` (integration, real outage through a TCP proxy) |
 | Compose: the server container kept Docker's default Linux capabilities; the session cookie's `Secure` flag had to be set by hand behind TLS | `cap_drop: [ALL]` (the server needs none); `Auth__SecureCookie` empty by default, so the flag follows the request scheme reported by a trusted proxy, and `HOSTLIGHT_SECURE_COOKIE=true` still forces it | Compose stack and e2e suite run with these settings |
 
-Re-checked with no change needed: authorization of every admin-only endpoint
-(viewer gets 403, covered by integration tests), the SSRF policy, CSRF header,
+Re-checked with no change needed: authorization of every endpoint, probed live
+as a viewer and without a session (every admin-only route answers 403 to a
+viewer and 401 without a session; viewers can read hosts, logs, rules, silences
+and the channel list, which shows names, types, the URL's host and email
+recipients but never URLs, paths or secrets), the SSRF policy, CSRF header,
 session expiry, audit events for sign-ins and changes, and that no secret
 values appear in logs or API responses.
 

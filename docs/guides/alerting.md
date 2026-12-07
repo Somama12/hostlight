@@ -61,7 +61,7 @@ so an outage does not look like recovery. A rule that has not run yet shows
 | Email | Set `SMTP_HOST` and `SMTP_FROM` (and credentials if needed) in `deploy/compose/.env` ([configuration](../deployment/configuration.md#email-smtp)), then add the recipients. |
 | Slack | Create an [incoming webhook](https://api.slack.com/messaging/webhooks) for a channel and paste its URL. Messages use Block Kit, with an emoji per state and a link back to Hostlight. |
 | Microsoft Teams | In the Teams channel, add the Workflows template "Post to a channel when a webhook request is received" and paste its URL. Hostlight sends an Adaptive Card. (Office 365 connectors are retired by Microsoft and not supported.) |
-| Webhook | Any HTTPS endpoint; optional signing secret. Payload below. |
+| Webhook | Any HTTP or HTTPS endpoint (use HTTPS outside a private network); optional signing secret. Payload below. |
 
 Channel URLs and secrets are encrypted at rest with `HOSTLIGHT_SECRET_KEY` and
 never shown again after saving (only `scheme://host/…`). Slack, Teams and
