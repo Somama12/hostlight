@@ -152,7 +152,10 @@ docker_install() {
             info "installing Docker Engine and the Compose plugin with Docker's install script (get.docker.com)"
             local s; s="$(mktemp)"
             curl -fsSL --proto '=https' --retry 3 -o "${s}" https://get.docker.com || die "could not download Docker's install script from get.docker.com"
-            sh "${s}" >/tmp/hostlight-docker-install.log 2>&1 || { tail -n 20 /tmp/hostlight-docker-install.log >&2; die "Docker installation failed (full log: /tmp/hostlight-docker-install.log)"; }
+            # Docker's script reads DRY_RUN, VERSION, CHANNEL and more from the environment
+            # (DRY_RUN only prints the commands), so run it without them.
+            env -u DRY_RUN -u VERSION -u CHANNEL -u DOWNLOAD_URL -u REPO_FILE -u REPO_ONLY -u NO_AUTOSTART -u SBX \
+                sh "${s}" >/tmp/hostlight-docker-install.log 2>&1 || { tail -n 20 /tmp/hostlight-docker-install.log >&2; die "Docker installation failed (full log: /tmp/hostlight-docker-install.log)"; }
             rm -f "${s}" ;;
         rocky|almalinux)
             info "installing Docker Engine and the Compose plugin from Docker's CentOS repository"
@@ -177,7 +180,13 @@ if ! docker_running; then
 fi
 systemctl is-enabled --quiet docker 2>/dev/null || systemctl enable docker >/dev/null 2>&1 || true
 if ! docker_running; then
-    { systemctl status docker --no-pager -l; journalctl -u docker -u containerd -n 30 --no-pager; } >&2 2>/dev/null || true
+    {
+        echo "--- systemctl status docker"; systemctl status docker --no-pager -l 2>&1
+        echo "--- Docker unit files"; systemctl list-unit-files 'docker*' 'containerd*' --no-pager 2>&1
+        echo "--- Docker packages"; { dpkg -l 2>/dev/null || rpm -qa 2>/dev/null; } | grep -E 'docker|containerd'
+        echo "--- journal"; journalctl -u docker -u containerd -n 30 --no-pager 2>&1
+        [[ ! -f /tmp/hostlight-docker-install.log ]] || { echo "--- Docker install log (last 40 lines)"; tail -n 40 /tmp/hostlight-docker-install.log; }
+    } >&2 || true
     die "Docker is installed but not running (details above): check 'systemctl status docker' and 'journalctl -u docker'."
 fi
 docker_ver="$(docker version --format '{{.Server.Version}}' 2>/dev/null || echo 0)"

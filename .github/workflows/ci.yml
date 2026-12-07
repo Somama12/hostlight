@@ -265,4 +265,7 @@ jobs:
       - name: Install, add a host, upgrade, uninstall and reinstall (scripts/test-release-install.sh)
         env:
           REMOVE_DOCKER: ${{ matrix.remove_docker && '1' || '0' }}
+          # The release workflow sets DRY_RUN, which Docker's install script also reads:
+          # keep it set here so the installer is tested with it.
+          DRY_RUN: 'true'
         run: sudo -E env "IMAGE_ARCHIVE=${RUNNER_TEMP}/server-image.tar" "REPORT=${GITHUB_STEP_SUMMARY}" scripts/test-release-install.sh dist
