@@ -61,6 +61,9 @@ if (Cli.IsCommand(args))
 {
     // Management commands share configuration and services with the server but
     // do not listen on any port, e.g. `hostlight-server enrollment-token create`.
+    // Commands print their own clear messages; EF Core's exception logs (with stack traces,
+    // e.g. for a duplicate user name) would bury them.
+    builder.Logging.AddFilter("Microsoft.EntityFrameworkCore", LogLevel.None);
     using var cliHost = builder.Build();
     return await Cli.RunAsync(args, cliHost.Services, Console.Out, Console.Error).ConfigureAwait(false);
 }

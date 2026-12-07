@@ -46,13 +46,19 @@ public static class HostStatus
     /// <summary>Agents heartbeat every 60 s; three missed heartbeats mean the agent is gone.</summary>
     public static readonly TimeSpan HeartbeatWithin = TimeSpan.FromMinutes(3);
 
+    /// <summary>
+    /// Without metrics or a heartbeat for this long a host is offline. Matches the default
+    /// "Host not reporting" alert, so the list never shows "Stale" for a host that alert calls down.
+    /// </summary>
+    public static readonly TimeSpan OfflineAfter = TimeSpan.FromMinutes(5);
+
     /// <summary>How far back the summary looks for the latest sample.</summary>
     public static readonly TimeSpan LatestLookback = TimeSpan.FromMinutes(15);
 
     /// <summary>
-    /// online: metrics within 2 min. stale: older metrics within the lookback, or a
-    /// live heartbeat without metrics. pending: enrolled, never heard from.
-    /// offline: otherwise. When metrics could not be read, the heartbeat decides.
+    /// online: metrics within 2 min. stale: metrics within 5 min, or a live heartbeat
+    /// without metrics. pending: enrolled, never heard from. offline: otherwise.
+    /// When metrics could not be read, the heartbeat decides.
     /// </summary>
     public static string Compute(DateTimeOffset now, HostRecord host, DateTimeOffset? lastSample, bool metricsAvailable)
     {
@@ -70,11 +76,11 @@ public static class HostStatus
         {
             return Online;
         }
-        if (lastSample is not null || heartbeatFresh)
+        if ((lastSample is { } recent && now - recent <= OfflineAfter) || heartbeatFresh)
         {
             return Stale;
         }
-        return host.LastHeartbeatAt is null ? Pending : Offline;
+        return host.LastHeartbeatAt is null && lastSample is null ? Pending : Offline;
     }
 }
 

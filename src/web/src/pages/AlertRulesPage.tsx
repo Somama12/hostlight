@@ -82,6 +82,12 @@ function RuleNow({ rule: r }: { rule: AlertRule }) {
         Check failed
       </span>
     );
+  if (!r.last_evaluated_at)
+    return (
+      <span className="badge badge-muted" title="This rule has not been checked yet; checks run every 30 seconds.">
+        Not checked yet
+      </span>
+    );
   if (!r.firing && !r.pending && !r.no_data) return <AlertStateBadge state="ok" />;
   return (
     <span className="badge-stack">

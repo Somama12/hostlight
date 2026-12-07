@@ -215,7 +215,10 @@ public class HostSummaryTests
     public void Status_follows_metric_freshness_then_heartbeat()
     {
         Assert.Equal("online", HostStatus.Compute(Now, Host(), Now.AddSeconds(-30), true));
-        Assert.Equal("stale", HostStatus.Compute(Now, Host(), Now.AddMinutes(-10), true));
+        Assert.Equal("stale", HostStatus.Compute(Now, Host(), Now.AddMinutes(-4), true));
+        // Regression (independent test U3): a stopped host stayed "Stale" for 15 minutes while
+        // the "Host not reporting" alert (5 minutes) was already firing.
+        Assert.Equal("offline", HostStatus.Compute(Now, Host(), Now.AddMinutes(-6), true));
         Assert.Equal("stale", HostStatus.Compute(Now, Host(Now.AddSeconds(-30)), null, true));
         Assert.Equal("offline", HostStatus.Compute(Now, Host(Now.AddHours(-1)), null, true));
         Assert.Equal("pending", HostStatus.Compute(Now, Host(), null, true));

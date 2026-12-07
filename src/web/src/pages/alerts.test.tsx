@@ -146,6 +146,25 @@ describe('rule editor', () => {
     });
   });
 
+  it('shows "Not checked yet" for a rule that has never been evaluated, not OK', async () => {
+    // Regression (independent test U8): a new rule showed "OK" before its first check.
+    const rule = (id: string, name: string, checked: string | null) =>
+      ({
+        id, name, severity: 'warning', signal: 'cpu_utilization', operator: 'above', threshold: 90, aggregation: 'avg', window_seconds: 300,
+        for_seconds: 0, host_ids: [], channel_ids: [], filters: {}, enabled: true, repeat_interval_seconds: 0, firing: 0, pending: 0, no_data: 0,
+        last_evaluated_at: checked, last_error: null,
+      }) as unknown as AlertRule;
+    mockApi({
+      ...base(admin, []),
+      'GET /api/v1/alerts/rules': () => jsonResponse({ rules: [rule('r1', 'Fresh CPU rule', null), rule('r2', 'Checked CPU rule', new Date().toISOString())] }),
+    });
+    renderAt('/alerts/rules');
+    const fresh = (await screen.findByRole('link', { name: 'Fresh CPU rule' })).closest('tr')!;
+    expect(within(fresh).getByText('Not checked yet')).toBeInTheDocument();
+    const old = screen.getByRole('link', { name: 'Checked CPU rule' }).closest('tr')!;
+    expect(within(old).queryByText('Not checked yet')).not.toBeInTheDocument();
+  });
+
   it('creates a rule from the form with a live summary', async () => {
     const calls = mockApi({
       ...base(admin, []),

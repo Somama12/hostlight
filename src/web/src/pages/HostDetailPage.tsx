@@ -311,7 +311,9 @@ function FilesystemsPanel({ host }: { host: Host }) {
                 <th className="hide-sm">Type</th>
                 <th className="right">Used</th>
                 <th className="right">Free</th>
-                <th className="right">Size</th>
+                <th className="right" title="Used plus free: the space ordinary users can fill. It can be smaller than the Size that df shows, which also counts space reserved for root.">
+                  Usable size
+                </th>
                 <th className="right">Usage</th>
               </tr>
             </thead>

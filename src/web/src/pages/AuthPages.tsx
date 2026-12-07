@@ -156,7 +156,7 @@ export function SetupPage() {
           hint={
             <>
               Printed in the server log on first start. Run{' '}
-              <code className="mono">docker compose logs server | grep &quot;setup code&quot;</code>
+              <code className="mono">docker compose -f deploy/compose/compose.yaml logs server | grep &quot;setup code&quot;</code>
             </>
           }
         >

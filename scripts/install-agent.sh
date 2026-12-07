@@ -73,6 +73,7 @@ fi
 tmp="$(mktemp -d)"
 trap 'rm -rf "${tmp}"' EXIT
 if [ -n "${pkg_dir}" ]; then
+    pkg_dir="$(cd "${pkg_dir}" 2>/dev/null && pwd)" || die "--package-dir: no such directory"
     cp "${pkg_dir}/${file}" "${pkg_dir}/SHA256SUMS" "${tmp}/" || die "${file} or SHA256SUMS not found in ${pkg_dir}"
 else
     [ -n "${base_url}" ] || base_url="https://github.com/Somama12/hostlight/releases/download/v${VERSION}"
