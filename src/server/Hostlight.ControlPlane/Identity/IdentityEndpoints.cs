@@ -8,7 +8,8 @@ using Microsoft.Extensions.Options;
 namespace Hostlight.ControlPlane.Identity;
 
 public sealed record UserInfo(Guid Id, string UserName, string DisplayName, string Role);
-public sealed record SessionResponse(bool SetupRequired, UserInfo? User);
+/// <param name="Demo">True on a public demo instance: the sign-in page offers a password-free viewer sign-in.</param>
+public sealed record SessionResponse(bool SetupRequired, UserInfo? User, bool Demo = false);
 public sealed record SetupRequest(string? SetupCode, string? UserName, string? DisplayName, string? Password);
 public sealed record LoginRequest(string? UserName, string? Password);
 public sealed record ChangePasswordRequest(string? CurrentPassword, string? NewPassword);
@@ -33,6 +34,7 @@ public static class IdentityEndpoints
         auth.MapPost("/setup", SetupAsync).RequireRateLimiting(AuthRateLimitPolicy);
         auth.MapPost("/login", LoginAsync).RequireRateLimiting(AuthRateLimitPolicy);
         auth.MapPost("/logout", LogoutAsync);
+        auth.MapPost("/demo", DemoSignInAsync).RequireRateLimiting(AuthRateLimitPolicy);
         auth.MapPost("/password", ChangePasswordAsync).RequireAuthorization(AuthPolicies.Viewer).RequireRateLimiting(AuthRateLimitPolicy);
 
         var users = app.MapGroup("/api/v1/users").RequireAuthorization(AuthPolicies.Admin)
@@ -43,7 +45,7 @@ public static class IdentityEndpoints
         return app;
     }
 
-    private static async Task<IResult> GetSessionAsync(HttpContext http, UserService svc, CancellationToken ct)
+    private static async Task<IResult> GetSessionAsync(HttpContext http, UserService svc, IOptions<DemoOptions> demo, CancellationToken ct)
     {
         var result = await http.AuthenticateAsync(SessionAuthenticationHandler.SchemeName).ConfigureAwait(false);
         if (result.Failure is IdentityUnavailableException ex)
@@ -57,7 +59,7 @@ public static class IdentityEndpoints
         }
         var setupRequired = user is null && await svc.IsSetupRequiredAsync(ct).ConfigureAwait(false);
         http.Response.Headers.CacheControl = "no-store";
-        return Results.Ok(new SessionResponse(setupRequired, user is null ? null : Info(user)));
+        return Results.Ok(new SessionResponse(setupRequired, user is null ? null : Info(user), demo.Value.Enabled));
     }
 
     private static async Task<IResult> SetupAsync(HttpContext http, SetupRequest req, UserService svc, IOptions<AuthOptions> options, IAuditLog audit,
@@ -74,7 +76,7 @@ public static class IdentityEndpoints
                 return Results.Ok(new SessionResponse(false, Info(s.Session.User)));
             case SetupResult.WrongCode:
                 return Results.Problem(statusCode: StatusCodes.Status401Unauthorized, title: "Wrong setup code",
-                    detail: "The setup code does not match. Find it in the server log: docker compose logs server | grep 'setup code'.");
+                    detail: "The setup code does not match. Show it on the server with: sudo hostlight setup-code (Docker Compose: docker compose logs server | grep 'setup code').");
             case SetupResult.AlreadyDone:
                 return Results.Problem(statusCode: StatusCodes.Status409Conflict, title: "Setup already done",
                     detail: "An administrator already exists. Sign in instead.");
@@ -109,6 +111,27 @@ public static class IdentityEndpoints
             default:
                 return Results.Problem(statusCode: StatusCodes.Status401Unauthorized, title: "Sign-in failed",
                     detail: "The user name or password is not correct.");
+        }
+    }
+
+    /// <summary>Demo mode only: signs the visitor in as the shared read-only viewer. Not recorded in the audit log, which it would flood.</summary>
+    private static async Task<IResult> DemoSignInAsync(HttpContext http, UserService svc, IOptions<DemoOptions> demo, IOptions<AuthOptions> options,
+        CancellationToken ct)
+    {
+        if (!demo.Value.Enabled)
+        {
+            return Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "Not a demo",
+                detail: "This server is not running in demo mode.");
+        }
+        var result = await svc.DemoSignInAsync(demo.Value.UserName, demo.Value.DisplayName, UserAgent(http), Ip(http), ct).ConfigureAwait(false);
+        switch (result)
+        {
+            case DemoSignInResult.Success s:
+                SetCookie(http, s.Session, options.Value);
+                return Results.Ok(new SessionResponse(false, Info(s.Session.User), true));
+            default:
+                return Results.Problem(statusCode: StatusCodes.Status409Conflict, title: "Demo account misconfigured",
+                    detail: $"The account '{demo.Value.UserName}' exists but is not a viewer, so it is not used for demo sign-ins.");
         }
     }
 

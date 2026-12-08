@@ -13,6 +13,7 @@ public static class IdentityServiceCollectionExtensions
     public static IServiceCollection AddHostlightIdentity(this IServiceCollection services, IConfiguration config)
     {
         services.Configure<AuthOptions>(config.GetSection(AuthOptions.Section));
+        services.Configure<DemoOptions>(config.GetSection(DemoOptions.Section));
         services.AddSingleton<SetupCode>();
         services.AddScoped<UserService>();
         services.AddHostedService<SetupAnnouncer>();

@@ -107,6 +107,10 @@ export const api = {
   login(body: { user_name: string; password: string }) {
     return request<SessionResponse>('/api/v1/auth/login', { method: 'POST', body });
   },
+  /** Demo instances only: sign in as the shared read-only viewer. */
+  demoSignIn() {
+    return request<SessionResponse>('/api/v1/auth/demo', { method: 'POST' });
+  },
   logout() {
     return request<void>('/api/v1/auth/logout', { method: 'POST' });
   },

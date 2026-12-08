@@ -40,6 +40,13 @@ public abstract record UserChangeResult
     public sealed record NotFound : UserChangeResult;
 }
 
+public abstract record DemoSignInResult
+{
+    public sealed record Success(NewSession Session) : DemoSignInResult;
+    /// <summary>A user with the demo name exists but is not a viewer: refuse rather than hand out admin rights.</summary>
+    public sealed record NotAViewer : DemoSignInResult;
+}
+
 /// <summary>Thrown when PostgreSQL cannot be reached; endpoints answer 503.</summary>
 public sealed class IdentityUnavailableException(string message, Exception inner) : Exception(message, inner);
 
@@ -163,6 +170,44 @@ public sealed partial class UserService(HostlightDbContext db, TimeProvider time
     }
 
     /// <summary>Resolves a session cookie value. Null when it is unknown, revoked or expired.</summary>
+    /// <summary>
+    /// Demo mode: signs a visitor in as the shared viewer account, creating it on first use
+    /// with a random password nobody knows (so it cannot be signed into, locked or changed by
+    /// password). Refuses if an account with that name exists with any role but viewer.
+    /// </summary>
+    public async Task<DemoSignInResult> DemoSignInAsync(string demoUserName, string demoDisplayName, string? userAgent, string? ip,
+        CancellationToken ct = default)
+    {
+        var name = NormalizeUserName(demoUserName);
+        return await Guard(async () =>
+        {
+            var user = await db.Users.SingleOrDefaultAsync(u => u.TenantId == Tenants.Default && u.UserName == name, ct).ConfigureAwait(false);
+            if (user is null)
+            {
+                user = NewUser(name, demoDisplayName, Secrets.Generate("demo_"), Roles.Viewer);
+                db.Users.Add(user);
+                try
+                {
+                    await db.SaveChangesAsync(ct).ConfigureAwait(false);
+                    logger.LogInformation("Demo mode: created the shared viewer account {UserName}", name);
+                }
+                catch (DbUpdateException ex) when (PostgresErrors.IsUniqueViolation(ex))
+                {
+                    // Another visitor created it at the same moment.
+                    db.Entry(user).State = EntityState.Detached;
+                    user = await db.Users.SingleAsync(u => u.TenantId == Tenants.Default && u.UserName == name, ct).ConfigureAwait(false);
+                }
+            }
+            if (user.Role != Roles.Viewer)
+            {
+                return (DemoSignInResult)new DemoSignInResult.NotAViewer();
+            }
+            user.LastLoginAt = time.GetUtcNow();
+            var session = await CreateSessionAsync(user, userAgent, ip, ct).ConfigureAwait(false);
+            return new DemoSignInResult.Success(session);
+        }).ConfigureAwait(false);
+    }
+
     public async Task<SessionUser?> ValidateSessionAsync(string? token, CancellationToken ct = default)
     {
         if (!Secrets.LooksLike(token, Secrets.SessionTokenPrefix))

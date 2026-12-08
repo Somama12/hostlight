@@ -1370,3 +1370,30 @@ fieldset.form-grid {
   margin-top: var(--space-3);
   font-size: var(--text-sm);
 }
+
+/* ---------- Demo mode ---------- */
+.demo-button {
+  width: 100%;
+  justify-content: center;
+}
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin: var(--space-5) 0;
+  font-size: var(--text-sm);
+  color: var(--color-text-tertiary);
+}
+.auth-divider::before,
+.auth-divider::after {
+  content: '';
+  flex: 1;
+  border-top: 1px solid var(--color-border);
+}
+.demo-banner {
+  border-color: color-mix(in srgb, var(--color-accent) 40%, var(--color-border));
+  background: color-mix(in srgb, var(--color-accent) 8%, var(--color-bg-surface));
+}
+.demo-banner svg {
+  color: var(--color-accent);
+}

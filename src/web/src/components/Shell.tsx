@@ -1,6 +1,6 @@
 import { useIsFetching, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, Outlet, useMatchRoute, useNavigate, useRouter, useSearch, type ErrorComponentProps } from '@tanstack/react-router';
-import { Activity, Bell, BellOff, ChevronRight, Clock, Database, FileClock, KeyRound, ListChecks, LogOut, RefreshCw, ScrollText, Send, Server, UserRound, Users } from 'lucide-react';
+import { Activity, Bell, BellOff, ChevronRight, Clock, Database, Eye, FileClock, KeyRound, ListChecks, LogOut, RefreshCw, ScrollText, Send, Server, UserRound, Users } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { DEFAULT_RANGE, DEFAULT_REFRESH, REFRESH_INTERVALS, TIME_RANGES, isRefreshInterval, type TimeRange } from '../lib/time';
 import { forgetSession, isAdmin, sessionQuery } from '../lib/session';
@@ -21,8 +21,25 @@ function SidebarFooter() {
   );
 }
 
+/** Shown to demo visitors: what they are looking at, and how to get their own. */
+function DemoBanner() {
+  return (
+    <div className="callout demo-banner" role="note">
+      <Eye size={16} aria-hidden />
+      <div className="callout-body">
+        <span className="callout-title">You are exploring a read-only demo.</span>{' '}
+        <span className="callout-detail">
+          The hosts, logs and alerts are live data from the demo’s own servers. To run Hostlight on your own servers,{' '}
+          <a href="https://github.com/Somama12/hostlight#quick-start">install it in one command</a>.
+        </span>
+      </div>
+    </div>
+  );
+}
+
 export function Shell() {
-  const user = useQuery(sessionQuery).data?.user;
+  const session = useQuery(sessionQuery).data;
+  const user = session?.user;
   return (
     <div className="shell">
       <aside className="sidebar" aria-label="Main navigation">
@@ -87,6 +104,7 @@ export function Shell() {
       </aside>
       <TopBar />
       <main className="main">
+        {session?.demo && user?.role === 'viewer' && <DemoBanner />}
         <Outlet />
       </main>
     </div>

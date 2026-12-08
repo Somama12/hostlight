@@ -1,10 +1,10 @@
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import { Activity, KeyRound, LogIn, ShieldCheck } from 'lucide-react';
+import { Activity, Eye, KeyRound, LogIn, ShieldCheck } from 'lucide-react';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { api } from '../api/client';
 import { ErrorCallout } from '../components/States';
-import { PASSWORD_MIN_LENGTH, passwordProblem, rememberSession, safeRedirect } from '../lib/session';
+import { PASSWORD_MIN_LENGTH, passwordProblem, rememberSession, safeRedirect, sessionQuery } from '../lib/session';
 import { loginRoute } from '../router';
 
 /** Centered card for the pages shown before sign-in. */
@@ -64,6 +64,20 @@ export function LoginPage() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
+  const demo = useQuery(sessionQuery).data?.demo === true;
+
+  const exploreDemo = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const session = await api.demoSignIn();
+      rememberSession(queryClient, session);
+      await navigate({ href: safeRedirect(search.redirect), replace: true });
+    } catch (err) {
+      setError(err);
+      setBusy(false);
+    }
+  };
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -81,8 +95,19 @@ export function LoginPage() {
   };
 
   return (
-    <AuthCard title="Sign in" subtitle="Sign in to see your hosts and metrics.">
+    <AuthCard
+      title={demo ? 'Hostlight live demo' : 'Sign in'}
+      subtitle={demo ? 'Click around a real Hostlight server with live data. Read-only, no account needed.' : 'Sign in to see your hosts and metrics.'}
+    >
       {error != null && <ErrorCallout error={error} />}
+      {demo && (
+        <>
+          <button type="button" className="button button-primary demo-button" onClick={exploreDemo} disabled={busy}>
+            <Eye size={14} aria-hidden /> Explore the demo
+          </button>
+          <div className="auth-divider">or sign in</div>
+        </>
+      )}
       <form className="form" onSubmit={submit} aria-label="Sign in">
         <Field label="User name">
           {(p) => (
@@ -116,7 +141,9 @@ export function LoginPage() {
 export function SetupPage() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const [code, setCode] = useState('');
+  // The try-it-locally script opens /setup#code=XXXX-XXXX-XXXX. A fragment never reaches the
+  // server or its logs; it is cleared from the address bar once read.
+  const [code, setCode] = useState(() => codeFromFragment());
   const [userName, setUserName] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [password, setPassword] = useState('');
@@ -155,8 +182,8 @@ export function SetupPage() {
           label="Setup code"
           hint={
             <>
-              Printed in the server log on first start. Run{' '}
-              <code className="mono">docker compose -f deploy/compose/compose.yaml logs server | grep &quot;setup code&quot;</code>
+              Printed by the installer. To show it again, run <code className="mono">sudo hostlight setup-code</code> on the server
+              (Docker Compose: <code className="mono">docker compose logs server | grep &quot;setup code&quot;</code>).
             </>
           }
         >
@@ -215,4 +242,13 @@ export function SetupPage() {
       </p>
     </AuthCard>
   );
+}
+
+/** Reads a setup code passed as #code=... and removes it from the address bar. */
+export function codeFromFragment(): string {
+  if (typeof window === 'undefined') return '';
+  const match = /^#code=([0-9A-Za-z-]{1,32})$/.exec(window.location.hash);
+  if (!match) return '';
+  window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
+  return (match[1] ?? '').toUpperCase();
 }
