@@ -6,7 +6,8 @@
 #
 # It starts Hostlight, ClickHouse and PostgreSQL in Docker, plus the real Linux
 # agent watching the Docker virtual machine and a generator of sample logs, then
-# opens the dashboard with the first-run setup code filled in. Everything stays on
+# opens the dashboard and prints the first-run setup code (releases after 0.1.0
+# fill it in on the page). Everything stays on
 # 127.0.0.1 and lives in ~/.hostlight-try. Not for production: use
 # scripts/install-server.sh on a Linux server for that.
 #

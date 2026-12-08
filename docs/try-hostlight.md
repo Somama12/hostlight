@@ -25,8 +25,8 @@ Run the command for your system. It:
    `~/.hostlight-try/.env` (Windows: `%USERPROFILE%\.hostlight-try`)
 3. starts the stack on `127.0.0.1:8080`, or the next free port if 8080 is taken
 4. connects the demo agent and starts the sample logs
-5. opens the setup page in your browser with the setup code already filled in,
-   prints the code and copies it to the clipboard
+5. opens the setup page in your browser, prints the setup code and copies it to
+   the clipboard (releases after v0.1.0 also fill it in on the page for you)
 
 The first run downloads about 1 GB of images. After that it starts in about
 15 seconds. Choose a user name and password, and you are in.

@@ -31,8 +31,8 @@
 ## Try it in two minutes
 
 See Hostlight with live data before you install it on a server. Each option
-starts the released server with a demo agent and sample logs, and opens the
-dashboard with the setup code ready:
+starts the released server with a demo agent and sample logs, opens the
+dashboard and gives you the setup code:
 
 | | |
 |---|---|
