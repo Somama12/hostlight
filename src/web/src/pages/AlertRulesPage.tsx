@@ -202,9 +202,14 @@ function RuleForm({ rule, signals }: { rule: AlertRule | null; signals: SignalIn
     },
   });
 
+  const isPercent = signal?.unit === 'percent';
+  const thresholdError = isPercent && (Number(threshold) < 0 || Number(threshold) > 100)
+    ? 'Percent thresholds are between 0 and 100.'
+    : null;
+
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    save.mutate();
+    if (!thresholdError) save.mutate();
   };
   const pickSignal = (id: string) => {
     setSignalId(id);
@@ -216,7 +221,7 @@ function RuleForm({ rule, signals }: { rule: AlertRule | null; signals: SignalIn
       if (id === 'disk_utilization') setAggregation('last');
     }
   };
-  const unitSuffix = signal?.unit === 'percent' ? '%' : signal?.unit === 'seconds' ? 'seconds' : '';
+  const unitSuffix = isPercent ? '%' : signal?.unit === 'seconds' ? 'seconds' : '';
   const preview = describeCondition(
     {
       signal: signalId,
@@ -340,7 +345,7 @@ function RuleForm({ rule, signals }: { rule: AlertRule | null; signals: SignalIn
                   </select>
                 )}
               </Field>
-              <Field label={`Threshold${unitSuffix ? ` (${unitSuffix})` : ''}`}>
+              <Field label={`Threshold${unitSuffix ? ` (${unitSuffix})` : ''}`} error={thresholdError}>
                 {(p) => <input {...p} className="input num" type="number" step="any" required value={threshold} onChange={(e) => setThreshold(e.target.value)} />}
               </Field>
               <Field label="For" hint="How long the condition must hold before the alert fires">
@@ -445,7 +450,7 @@ function RuleForm({ rule, signals }: { rule: AlertRule | null; signals: SignalIn
               </div>
               {!readOnly && (
                 <div className="form-actions">
-                  <button type="submit" className="button button-primary" disabled={save.isPending}>
+                  <button type="submit" className="button button-primary" disabled={save.isPending || !!thresholdError}>
                     <Save size={14} aria-hidden /> {save.isPending ? 'Saving…' : rule ? 'Save rule' : 'Create rule'}
                   </button>
                   <Link to="/alerts/rules" className="button">

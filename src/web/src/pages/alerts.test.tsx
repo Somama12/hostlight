@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ActiveAlert, AlertRule, SignalInfo } from '../api/types';
@@ -123,6 +123,34 @@ describe('alerts page', () => {
 });
 
 describe('rule editor', () => {
+  it('checks percentage thresholds before submitting and accepts both endpoints', async () => {
+    const calls = mockApi({
+      ...base(admin, []),
+      'GET /api/v1/alerts/channels': () => jsonResponse({ channels: [] }),
+    });
+    renderAt('/alerts/rules/new');
+    const field = await screen.findByLabelText('Threshold (%)');
+    const save = screen.getByRole('button', { name: /create rule/i });
+
+    for (const value of ['-0.1', '100.1']) {
+      fireEvent.change(field, { target: { value } });
+      expect(field).toHaveAccessibleDescription('Percent thresholds are between 0 and 100.');
+      expect(save).toBeDisabled();
+      fireEvent.submit(field.closest('form')!);
+      expect(calls.some((call) => call.method === 'POST')).toBe(false);
+    }
+
+    for (const value of ['0', '100']) {
+      fireEvent.change(field, { target: { value } });
+      expect(field).not.toHaveAttribute('aria-invalid');
+      expect(save).toBeEnabled();
+    }
+
+    await userEvent.selectOptions(screen.getByLabelText('Watch'), 'host_offline');
+    expect(screen.getByLabelText('Threshold (seconds)')).toHaveValue(300);
+    expect(save).toBeEnabled();
+  });
+
   it('creates a log search rule without aggregation', async () => {
     const calls = mockApi({
       ...base(admin, []),
