@@ -121,6 +121,12 @@ function Get-Compose {
 
 function Initialize-Env {
     if (-not (Test-Path $EnvFile)) {
+        # New passwords would not match a database left by an earlier try-out.
+        if (& docker volume ls -q --filter name=hostlight-try_postgres-data) {
+            Fail "data from an earlier try-out is still in Docker, but its settings ($EnvFile) are gone, so its database passwords are lost. Delete that data with:
+    docker compose -p hostlight-try down --volumes
+  then run this command again."
+        }
         $alnum = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'
         $code = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
         Set-EnvValue POSTGRES_PASSWORD (New-Random 32 $alnum)

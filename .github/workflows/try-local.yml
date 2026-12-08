@@ -70,4 +70,6 @@ jobs:
             set -e
             for i in $(seq 1 30); do docker info >/dev/null 2>&1 && break; sleep 2; done
             command -v jq >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq jq; }
-            scripts/test-try-local.sh'
+            # "devcontainer up" already ran postAttachCommand (try-local.sh), as Codespaces
+            # does, so check that stack, in its default folder.
+            HOSTLIGHT_TRY_DIR="$HOME/.hostlight-try" scripts/test-try-local.sh'

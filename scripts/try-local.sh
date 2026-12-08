@@ -103,6 +103,13 @@ env_set() {
 
 make_env() {
     if [[ ! -f "${DIR}/.env" ]]; then
+        # New passwords would not match a database left by an earlier try-out.
+        if [[ -n "$(docker volume ls -q --filter name=hostlight-try_postgres-data)" ]]; then
+            die "data from an earlier try-out is still in Docker, but its settings (${DIR}/.env) are gone,
+  so its database passwords are lost. Delete that data with:
+    docker compose -p hostlight-try down --volumes
+  then run this command again."
+        fi
         local c='0123456789ABCDEFGHJKMNPQRSTVWXYZ'
         env_set POSTGRES_PASSWORD "$(rand 32 'A-Za-z0-9')"
         env_set CLICKHOUSE_PASSWORD "$(rand 32 'A-Za-z0-9')"
