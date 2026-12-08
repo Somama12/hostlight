@@ -14,6 +14,7 @@
 </p>
 
 <p align="center">
+  <a href="docs/assets/demo/hostlight-demo.mp4">Demo video</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#features">Features</a> ·
   <a href="#screenshots">Screenshots</a> ·
@@ -21,7 +22,10 @@
   <a href="#roadmap">Roadmap</a>
 </p>
 
-![Hostlight host page: CPU, load, memory, disk and network charts for one server](docs/assets/screenshots/host-detail.png)
+<p align="center">
+  <a href="docs/assets/demo/hostlight-demo.mp4"><img alt="Hostlight in action: hosts list, host charts, log live tail and a firing disk alert" src="docs/assets/demo/hostlight-demo-preview.gif" width="880"></a><br/>
+  <a href="docs/assets/demo/hostlight-demo.mp4"><strong>▶ Watch the 90-second demo with narration</strong></a>: install, first sign-in, adding a host, charts, logs, alerts and users.
+</p>
 
 ## What is Hostlight?
 

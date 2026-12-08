@@ -1,3 +1,3 @@
 * text=auto eol=lf
-*.{png,jpg,jpeg,gif,ico,woff,woff2,ttf} binary
+*.{png,jpg,jpeg,gif,ico,woff,woff2,ttf,mp4} binary
 *.{cmd,bat,ps1} text eol=crlf
