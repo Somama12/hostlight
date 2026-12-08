@@ -136,9 +136,12 @@ open_browser() {
     [[ "${NO_BROWSER:-0}" == 1 ]] && return 0
     case "${os}" in
         Darwin) open "$1" ;;
-        *) if grep -qi microsoft /proc/version 2>/dev/null; then cmd.exe /c start "" "$1" >/dev/null 2>&1 || true
-           elif command -v xdg-open >/dev/null 2>&1; then xdg-open "$1" >/dev/null 2>&1 || true
-           fi ;;
+        *)
+            if grep -qi microsoft /proc/version 2>/dev/null; then
+                cmd.exe /c start "" "$1" >/dev/null 2>&1 || true
+            elif command -v xdg-open >/dev/null 2>&1; then
+                xdg-open "$1" >/dev/null 2>&1 || true
+            fi ;;
     esac
 }
 
