@@ -400,5 +400,7 @@ See the [known limitations](docs/release/v0.1-known-limitations.md).
 
 Hostlight is licensed under the [Apache License 2.0](LICENSE).
 Contributions are welcome under the [Developer Certificate of Origin](CONTRIBUTING.md#developer-certificate-of-origin);
-please read the [Code of Conduct](CODE_OF_CONDUCT.md). Changes are listed in the
+please read the [Code of Conduct](CODE_OF_CONDUCT.md). Looking for a place to
+start? Pick one of the
+[good first issues](https://github.com/Somama12/hostlight/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22). Changes are listed in the
 [CHANGELOG](CHANGELOG.md).
