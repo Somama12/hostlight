@@ -164,6 +164,83 @@ public sealed class IdentityTests(Databases db) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Demo_mode_signs_visitors_in_as_a_read_only_viewer_without_a_password()
+    {
+        // Off by default: the session says so and the endpoint does not exist.
+        using (var plain = _app.CreateClient(new() { HandleCookies = false }))
+        {
+            Assert.False((await SessionAsync(plain)).GetProperty("demo").GetBoolean());
+            using var refused = await HostlightApp.PostAsync(plain, "/api/v1/auth/demo", new { });
+            Assert.Equal(HttpStatusCode.NotFound, refused.StatusCode);
+        }
+
+        var demoName = "demo-" + Guid.NewGuid().ToString("N")[..8];
+        await using var app = new HostlightApp(db, "hostlight_identity", settings: new Dictionary<string, string>
+        {
+            ["Demo:Enabled"] = "true",
+            ["Demo:UserName"] = demoName,
+        });
+        using var client = app.CreateClient(new() { HandleCookies = false });
+        Assert.True((await SessionAsync(client)).GetProperty("demo").GetBoolean());
+
+        // Two visitors at once both get in, and share one viewer account.
+        var tasks = Enumerable.Range(0, 2).Select(_ => HostlightApp.PostAsync(client, "/api/v1/auth/demo", new { })).ToArray();
+        var responses = await Task.WhenAll(tasks);
+        foreach (var r in responses)
+        {
+            Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+        }
+        var body = await JsonAsync(responses[0]);
+        Assert.Equal("viewer", body.GetProperty("user").GetProperty("role").GetString());
+        Assert.Equal(demoName, body.GetProperty("user").GetProperty("user_name").GetString());
+        Assert.True(body.GetProperty("demo").GetBoolean());
+        var cookie = SessionCookie(responses[0])!;
+        foreach (var r in responses)
+        {
+            r.Dispose();
+        }
+
+        using var visitor = app.CreateClient(new() { HandleCookies = false });
+        visitor.DefaultRequestHeaders.Add("Cookie", cookie.Split(';')[0]);
+        using (var hosts = await visitor.GetAsync("/api/v1/hosts", Ct))
+        {
+            Assert.Equal(HttpStatusCode.OK, hosts.StatusCode);
+        }
+        using (var create = await HostlightApp.PostAsync(visitor, "/api/v1/users", new { user_name = "sneaky", password = P, role = "admin" }))
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, create.StatusCode);
+        }
+        using (var rule = await HostlightApp.PostAsync(visitor, "/api/v1/alerts/rules", new { name = "x" }))
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, rule.StatusCode);
+        }
+        // Nobody knows the demo account's password, so it cannot be changed or used to sign in.
+        using (var pw = await HostlightApp.PostAsync(visitor, "/api/v1/auth/password", new { current_password = "", new_password = "a brand new passphrase" }))
+        {
+            Assert.NotEqual(HttpStatusCode.NoContent, pw.StatusCode);
+        }
+        using (var guess = await HostlightApp.LoginAsync(client, demoName, "demo"))
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized, guess.StatusCode);
+        }
+    }
+
+    [Fact]
+    public async Task Demo_mode_refuses_an_existing_account_that_is_not_a_viewer()
+    {
+        var admin = await _app.CreateUserAsync(Roles.Admin);
+        await using var app = new HostlightApp(db, "hostlight_identity", settings: new Dictionary<string, string>
+        {
+            ["Demo:Enabled"] = "true",
+            ["Demo:UserName"] = admin,
+        });
+        using var client = app.CreateClient(new() { HandleCookies = false });
+        using var resp = await HostlightApp.PostAsync(client, "/api/v1/auth/demo", new { });
+        Assert.Equal(HttpStatusCode.Conflict, resp.StatusCode);
+        Assert.Null(SessionCookie(resp));
+    }
+
+    [Fact]
     public async Task Repeated_wrong_passwords_lock_the_account_and_a_reset_unlocks_it()
     {
         var name = await _app.CreateUserAsync(Roles.Viewer);

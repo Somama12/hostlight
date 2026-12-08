@@ -106,6 +106,8 @@ export interface CurrentUser {
 export interface SessionResponse {
   setup_required: boolean;
   user: CurrentUser | null;
+  /** A public demo instance: visitors can sign in as a read-only viewer without a password. */
+  demo?: boolean;
 }
 
 /** A user as listed for administrators (GET /api/v1/users). */

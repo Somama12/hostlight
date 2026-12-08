@@ -7,7 +7,23 @@ versions may contain breaking changes; they are listed under **Changed**.
 
 ## [Unreleased]
 
-## [0.1.0] - not released yet
+### Added
+
+- **Try it locally in one command**: `scripts/try-local.sh` (macOS, Linux) and
+  `scripts/try-local.ps1` (Windows) start the released server with Docker,
+  plus a demo agent and sample logs, and open the setup page with the setup
+  code filled in. The same setup runs in GitHub Codespaces from
+  `.devcontainer/try`. See [Try Hostlight](docs/try-hostlight.md).
+- **Demo mode** (`Demo:Enabled`): a password-free, read-only viewer sign-in for
+  public demo instances.
+- The setup page accepts the setup code in the address (`/setup#code=...`).
+
+### Changed
+
+- Setup hints and the "wrong setup code" message point to
+  `sudo hostlight setup-code` instead of searching the server log.
+
+## [0.1.0] - 2026-12-08
 
 First release: self-hosted host metrics, logs and alerts for small teams,
 ingested over OpenTelemetry and sized for a single 2 vCPU / 4 GB VM.

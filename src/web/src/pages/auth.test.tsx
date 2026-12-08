@@ -138,7 +138,46 @@ describe('sign-in', () => {
   });
 });
 
+describe('demo mode', () => {
+  it('lets a visitor explore a demo instance as a read-only viewer without a password', async () => {
+    let signedIn = false;
+    const calls = mockApi({
+      'GET /api/v1/auth/session': () => session({ demo: true, user: signedIn ? viewer : null })(),
+      'POST /api/v1/auth/demo': () => {
+        signedIn = true;
+        return jsonResponse({ setup_required: false, user: viewer, demo: true });
+      },
+      'GET /api/v1/hosts': emptyHosts,
+    });
+    renderAt('/hosts');
+    expect(await screen.findByRole('heading', { name: 'Hostlight live demo' })).toBeInTheDocument();
+    // Operators can still sign in with a password.
+    expect(screen.getByLabelText('Password')).toBeInTheDocument();
+
+    await userEvent.setup().click(screen.getByRole('button', { name: /explore the demo/i }));
+    expect(await screen.findByText('You are exploring a read-only demo.')).toBeInTheDocument();
+    expect(calls.filter((c) => c.method === 'POST').map((c) => c.url)).toEqual(['/api/v1/auth/demo']);
+  });
+
+  it('shows no demo button or banner on a normal server', async () => {
+    mockApi({
+      'GET /api/v1/auth/session': session({}),
+    });
+    renderAt('/login');
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /explore the demo/i })).not.toBeInTheDocument();
+  });
+});
+
 describe('first-run setup', () => {
+  it('fills in the setup code passed in the address fragment and clears it', async () => {
+    window.history.replaceState(null, '', '/setup#code=abcd-efgh-jkmn');
+    mockApi({ 'GET /api/v1/auth/session': session({ setup_required: true }) });
+    renderAt('/setup');
+    expect(await screen.findByLabelText('Setup code')).toHaveValue('ABCD-EFGH-JKMN');
+    expect(window.location.hash).toBe('');
+  });
+
   it('asks for the setup code and creates the administrator', async () => {
     let done = false;
     const calls = mockApi({

@@ -28,3 +28,21 @@ public sealed class AuthOptions
     /// </summary>
     public string? SetupCode { get; set; }
 }
+
+/// <summary>
+/// Public read-only demo (configuration section <c>Demo</c>). When enabled, the sign-in page
+/// offers a button that signs the visitor in as a viewer with no password. Viewers cannot
+/// change anything (the API enforces it), so this is safe to expose on a demo instance.
+/// Never enable it on a server that holds real data.
+/// </summary>
+public sealed class DemoOptions
+{
+    public const string Section = "Demo";
+
+    public bool Enabled { get; set; }
+
+    /// <summary>The shared viewer account demo visitors are signed in as. Created when missing.</summary>
+    public string UserName { get; set; } = "demo";
+
+    public string DisplayName { get; set; } = "Demo visitor";
+}

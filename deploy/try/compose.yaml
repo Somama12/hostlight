@@ -1,0 +1,269 @@
+# Hostlight "try it locally": the whole stack plus a demo agent and a log
+# generator, on your laptop with Docker Desktop (macOS, Windows) or Docker on Linux.
+#
+# Not for production: one fixed setup code, plain HTTP, and the agent watches the
+# Docker virtual machine rather than a real server. For a real install see
+# docs/deployment/install.md.
+#
+# You do not need to run this file by hand: scripts/try-local.sh (macOS, Linux)
+# and scripts/try-local.ps1 (Windows) download it, fill in the settings and
+# start it. Every setting comes from the .env file next to it:
+#   HOSTLIGHT_VERSION            release to run (server image and agent download)
+#   HOSTLIGHT_PORT               dashboard port on 127.0.0.1 (default 8080)
+#   HOSTLIGHT_SETUP_CODE         first-run setup code (the scripts generate one)
+#   POSTGRES_PASSWORD, CLICKHOUSE_PASSWORD, HOSTLIGHT_SECRET_KEY   generated
+#   HOSTLIGHT_ENROLLMENT_TOKEN   one-time token for the demo agent (the scripts create it)
+#   HOSTLIGHT_CLICKHOUSE_NOFILE  ClickHouse open-file limit (default 262144, or Docker's maximum)
+#
+# Needs Docker Compose 2.23 or later (inline configs).
+
+name: hostlight-try
+
+services:
+  server:
+    image: ${HOSTLIGHT_SERVER_IMAGE:-ghcr.io/somama12/hostlight-server:${HOSTLIGHT_VERSION:-0.1.0}}
+    environment:
+      ConnectionStrings__Postgres: Host=postgres;Database=hostlight;Username=hostlight;Password=${POSTGRES_PASSWORD:?run scripts/try-local.sh}
+      ClickHouse__Url: http://clickhouse:8123
+      ClickHouse__Database: hostlight
+      ClickHouse__User: hostlight
+      ClickHouse__Password: ${CLICKHOUSE_PASSWORD:?run scripts/try-local.sh}
+      Auth__SetupCode: ${HOSTLIGHT_SETUP_CODE:-}
+      Alerting__SecretKey: ${HOSTLIGHT_SECRET_KEY:-}
+      Alerting__PublicUrl: http://127.0.0.1:${HOSTLIGHT_PORT:-8080}
+    ports:
+      - "127.0.0.1:${HOSTLIGHT_PORT:-8080}:8080"
+    depends_on:
+      clickhouse:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      # The image has no shell tools; the server answers its own readiness probe.
+      test: ["CMD", "/app/hostlight-server", "healthcheck"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+      start_period: 10s
+    restart: unless-stopped
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:26.8
+    environment:
+      CLICKHOUSE_DB: hostlight
+      CLICKHOUSE_USER: hostlight
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?run scripts/try-local.sh}
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "0"
+    volumes:
+      - clickhouse-data:/var/lib/clickhouse
+    configs:
+      - source: clickhouse-low-memory
+        target: /etc/clickhouse-server/config.d/low-memory.xml
+      - source: clickhouse-profile
+        target: /etc/clickhouse-server/users.d/profile.xml
+    ulimits:
+      nofile:   # lowered by the scripts where Docker allows fewer open files
+        soft: ${HOSTLIGHT_CLICKHOUSE_NOFILE:-262144}
+        hard: ${HOSTLIGHT_CLICKHOUSE_NOFILE:-262144}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:8123/ping || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 10s
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: hostlight
+      POSTGRES_USER: hostlight
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run scripts/try-local.sh}
+    command: ["postgres", "-c", "shared_buffers=128MB", "-c", "max_connections=50"]
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hostlight -d hostlight"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 5s
+    restart: unless-stopped
+
+  # The real Linux agent from the release, watching the Docker virtual machine
+  # (CPU, memory, disks) and the demo log files. Started once the server is up.
+  agent:
+    image: alpine:3.22
+    hostname: docker-host
+    environment:
+      HOSTLIGHT_VERSION: ${HOSTLIGHT_VERSION:-0.1.0}
+      HOSTLIGHT_DOWNLOAD_URL: ${HOSTLIGHT_DOWNLOAD_URL:-}
+      HOSTLIGHT_SERVER_URL: http://server:8080
+      HOSTLIGHT_INSECURE: "true"   # plain HTTP inside the Compose network only
+      HOSTLIGHT_ENROLLMENT_TOKEN: ${HOSTLIGHT_ENROLLMENT_TOKEN:-}
+      HOSTLIGHT_STATE_DIR: /var/lib/hostlight-agent
+      HOSTLIGHT_LOG_FILES: /var/log/demo/*.log
+    configs:
+      - source: agent-start
+        target: /start-agent.sh
+        mode: 0555
+      - source: agent-config
+        target: /etc/hostlight/agent.yaml
+    command: ["/start-agent.sh"]
+    extra_hosts:
+      - host.docker.internal:host-gateway   # only for HOSTLIGHT_DOWNLOAD_URL mirrors on this machine
+    volumes:
+      - agent-state:/var/lib/hostlight-agent
+      - agent-bin:/opt/hostlight-agent
+      - demo-logs:/var/log/demo:ro
+    depends_on:
+      server:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Writes realistic JSON and plain-text log lines for three made-up services,
+  # so log search and live tail have something to show.
+  demo-logs:
+    image: alpine:3.22
+    configs:
+      - source: demo-log-writer
+        target: /write-logs.sh
+        mode: 0555
+    command: ["/write-logs.sh"]
+    volumes:
+      - demo-logs:/var/log/demo
+    restart: unless-stopped
+
+volumes:
+  clickhouse-data:
+  postgres-data:
+  agent-state:
+  agent-bin:
+  demo-logs:
+
+configs:
+  agent-start:
+    content: |
+      #!/bin/sh
+      # Downloads the agent once (checking SHA256SUMS), then runs it.
+      set -eu
+      dir=/opt/hostlight-agent/$${HOSTLIGHT_VERSION}
+      if [ ! -x "$${dir}/hostlight-agent" ]; then
+        case "$$(uname -m)" in
+          x86_64) arch=amd64 ;;
+          aarch64|arm64) arch=arm64 ;;
+          *) echo "unsupported CPU $$(uname -m)" >&2; exit 1 ;;
+        esac
+        base="$${HOSTLIGHT_DOWNLOAD_URL:-https://github.com/Somama12/hostlight/releases/download/v$${HOSTLIGHT_VERSION}}"
+        file="hostlight-agent_$${HOSTLIGHT_VERSION}_linux_$${arch}.tar.gz"
+        tmp=$$(mktemp -d)
+        echo "downloading $${base}/$${file}"
+        wget -q -O "$${tmp}/$${file}" "$${base}/$${file}"
+        wget -q -O "$${tmp}/SHA256SUMS" "$${base}/SHA256SUMS"
+        (cd "$${tmp}" && grep " $${file}\$$" SHA256SUMS | sha256sum -c -)
+        mkdir -p "$${dir}"
+        tar -xzf "$${tmp}/$${file}" -C "$${tmp}"
+        mv "$${tmp}/hostlight-agent_$${HOSTLIGHT_VERSION}_linux_$${arch}/hostlight-agent" "$${dir}/"
+        rm -rf "$${tmp}"
+      fi
+      exec "$${dir}/hostlight-agent" run --config /etc/hostlight/agent.yaml
+
+  agent-config:
+    content: |
+      # Server address, token and log files come from the environment (see the agent service).
+      labels:
+        deployment.environment.name: try-local
+      collectors:
+        # The defaults, plus the files Docker mounts into every container (/etc/hosts)
+        # and the agent's own volumes, so "Fullest disk" shows the Docker VM's disk.
+        exclude_mount_prefixes: ["/proc", "/sys", "/dev", "/run", "/etc/", "/opt/", "/var/lib/hostlight-agent", "/var/lib/docker/"]
+
+  demo-log-writer:
+    content: |
+      #!/bin/sh
+      # checkout.log: JSON lines; nginx.log: access log; worker.log: plain text.
+      set -u
+      cd /var/log/demo
+      n=0
+      paths="/ /cart /checkout /api/products /api/cart /healthz /login"
+      while true; do
+        n=$$((n + 1))
+        r=$$(od -An -N2 -tu2 /dev/urandom | tr -d ' ')
+        ms=$$((r % 900 + 20))
+        set -- $$paths
+        shift $$((r % 7))
+        path=$$1
+        ts=$$(date -u +%Y-%m-%dT%H:%M:%SZ)
+        if [ $$((r % 20)) -eq 0 ]; then
+          echo "{\"time\":\"$${ts}\",\"level\":\"error\",\"msg\":\"payment provider timeout\",\"order_id\":\"ord-$${n}\",\"duration_ms\":$${ms}}" >>checkout.log
+          status=502
+        elif [ $$((r % 7)) -eq 0 ]; then
+          echo "{\"time\":\"$${ts}\",\"level\":\"warn\",\"msg\":\"slow inventory lookup\",\"order_id\":\"ord-$${n}\",\"duration_ms\":$${ms}}" >>checkout.log
+          status=200
+        else
+          echo "{\"time\":\"$${ts}\",\"level\":\"info\",\"msg\":\"order placed\",\"order_id\":\"ord-$${n}\",\"duration_ms\":$${ms}}" >>checkout.log
+          status=200
+        fi
+        echo "10.0.0.$$((r % 250 + 2)) - - [$$(date -u '+%d/%b/%Y:%H:%M:%S +0000')] \"GET $${path} HTTP/1.1\" $${status} $$((r % 5000 + 200)) \"-\" \"Mozilla/5.0\"" >>nginx.log
+        if [ $$((n % 10)) -eq 0 ]; then
+          echo "$${ts} INFO worker: processed batch $${n} in $${ms} ms" >>worker.log
+        fi
+        # Keep the files small: start again past ~5 MB (the agent follows rotation).
+        for f in checkout.log nginx.log worker.log; do
+          if [ -f "$$f" ] && [ "$$(wc -c <"$$f")" -gt 5000000 ]; then mv "$$f" "$$f.1"; fi
+        done
+        sleep 1
+      done
+
+  clickhouse-low-memory:
+    content: |
+      <clickhouse>
+          <logger><level>warning</level><console>1</console></logger>
+          <mark_cache_size>268435456</mark_cache_size>
+          <index_mark_cache_size>67108864</index_mark_cache_size>
+          <uncompressed_cache_size>0</uncompressed_cache_size>
+          <max_server_memory_usage_to_ram_ratio>0.8</max_server_memory_usage_to_ram_ratio>
+          <background_pool_size>4</background_pool_size>
+          <background_merges_mutations_concurrency_ratio>2</background_merges_mutations_concurrency_ratio>
+          <background_schedule_pool_size>16</background_schedule_pool_size>
+          <background_common_pool_size>4</background_common_pool_size>
+          <background_move_pool_size>2</background_move_pool_size>
+          <background_fetches_pool_size>2</background_fetches_pool_size>
+          <background_buffer_flush_schedule_pool_size>2</background_buffer_flush_schedule_pool_size>
+          <background_message_broker_schedule_pool_size>2</background_message_broker_schedule_pool_size>
+          <background_distributed_schedule_pool_size>2</background_distributed_schedule_pool_size>
+          <merge_tree>
+              <number_of_free_entries_in_pool_to_execute_mutation>4</number_of_free_entries_in_pool_to_execute_mutation>
+              <number_of_free_entries_in_pool_to_lower_max_size_of_merge>4</number_of_free_entries_in_pool_to_lower_max_size_of_merge>
+              <number_of_free_entries_in_pool_to_execute_optimize_entire_partition>4</number_of_free_entries_in_pool_to_execute_optimize_entire_partition>
+          </merge_tree>
+          <trace_log remove="1"/>
+          <metric_log remove="1"/>
+          <asynchronous_metric_log remove="1"/>
+          <text_log remove="1"/>
+          <processors_profile_log remove="1"/>
+          <query_views_log remove="1"/>
+          <part_log remove="1"/>
+          <latency_log remove="1"/>
+      </clickhouse>
+
+  clickhouse-profile:
+    content: |
+      <clickhouse>
+          <profiles>
+              <default>
+                  <max_threads>2</max_threads>
+                  <max_memory_usage>1000000000</max_memory_usage>
+                  <max_bytes_before_external_group_by>500000000</max_bytes_before_external_group_by>
+                  <max_bytes_before_external_sort>500000000</max_bytes_before_external_sort>
+                  <max_execution_time>60</max_execution_time>
+              </default>
+          </profiles>
+      </clickhouse>

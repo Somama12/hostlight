@@ -4,6 +4,7 @@
 
 | Guide | |
 |---|---|
+| [Try Hostlight](try-hostlight.md) | On your computer or in GitHub Codespaces, with sample data, before installing |
 | [Install](deployment/install.md) | Server with Docker Compose, HTTPS, agent packages, first sign-in |
 | [Host metrics](guides/metrics.md) | What the agent measures, what the dashboard shows, metric reference |
 | [Logs](guides/logs.md) | Collecting files and journald, search language, live tail, retention |
