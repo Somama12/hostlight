@@ -1,0 +1,32 @@
+// "Try Hostlight" in GitHub Codespaces: opens the dashboard of a running Hostlight
+// with a demo agent and sample logs, using the released server image. Start it from
+// https://codespaces.new/Somama12/hostlight?devcontainer_path=.devcontainer/try/devcontainer.json
+// The setup code is printed in the terminal; the stack is scripts/try-local.sh.
+{
+  "name": "Try Hostlight",
+  "image": "mcr.microsoft.com/devcontainers/base:ubuntu-24.04",
+  "features": {
+    "ghcr.io/devcontainers/features/docker-in-docker:2": {}
+  },
+  "hostRequirements": {
+    "cpus": 2,
+    "memory": "8gb"
+  },
+  "forwardPorts": [8080],
+  "portsAttributes": {
+    "8080": {
+      "label": "Hostlight dashboard",
+      "onAutoForward": "openPreview"
+    }
+  },
+  // Runs in the terminal you see, so the setup code is right there. Safe to run again.
+  "postAttachCommand": "NO_BROWSER=1 HOSTLIGHT_PORT=8080 bash scripts/try-local.sh",
+  "customizations": {
+    "codespaces": {
+      "openFiles": ["docs/try-hostlight.md"]
+    },
+    "vscode": {
+      "extensions": []
+    }
+  }
+}

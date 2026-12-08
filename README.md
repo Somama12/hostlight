@@ -1,8 +1,8 @@
 <h1 align="center">Hostlight</h1>
 
 <p align="center">
-  <strong>Self-hosted, open-source observability for small teams.</strong><br/>
-  Host metrics, logs and alerts for your Linux servers, running in minutes on one small VM, built on OpenTelemetry.
+  <strong>A self-hosted, open-source alternative to Datadog for small teams.</strong><br/>
+  Metrics, logs and alerts for your Linux servers, on one 2 vCPU / 4 GB machine. Every feature free, Apache-2.0, built on OpenTelemetry.
 </p>
 
 <p align="center">
@@ -15,6 +15,7 @@
 
 <p align="center">
   <a href="docs/assets/demo/hostlight-demo.mp4">Demo video</a> ·
+  <a href="#try-it-in-two-minutes">Try it</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#features">Features</a> ·
   <a href="#screenshots">Screenshots</a> ·
@@ -26,6 +27,22 @@
   <a href="docs/assets/demo/hostlight-demo.mp4"><img alt="Hostlight in action: hosts list, host charts, log live tail and a firing disk alert" src="docs/assets/demo/hostlight-demo-preview.gif" width="880"></a><br/>
   <a href="docs/assets/demo/hostlight-demo.mp4"><strong>▶ Watch the 90-second demo with narration</strong></a>: install, first sign-in, adding a host, charts, logs, alerts and users.
 </p>
+
+## Try it in two minutes
+
+See Hostlight with live data before you install it on a server. Each option
+starts the released server with a demo agent and sample logs, and opens the
+dashboard with the setup code ready:
+
+| | |
+|---|---|
+| **macOS, Linux** (Docker Desktop or Docker) | `curl -fsSL https://raw.githubusercontent.com/Somama12/hostlight/main/scripts/try-local.sh \| bash` |
+| **Windows** (Docker Desktop, PowerShell) | `irm https://raw.githubusercontent.com/Somama12/hostlight/main/scripts/try-local.ps1 \| iex` |
+| **In your browser** (GitHub account) | [![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/Somama12/hostlight?devcontainer_path=.devcontainer/try/devcontainer.json) |
+
+Everything stays on your machine (`127.0.0.1`), and the same command with
+`remove` at the end deletes it. Details, and what to click first:
+[Try Hostlight](docs/try-hostlight.md).
 
 ## What is Hostlight?
 
@@ -63,6 +80,30 @@ run (or pay for) a large monitoring platform:
 | **Users and access** | First-run admin setup, admin and viewer roles enforced by the API, server-side sessions, account lockout, audit log, API keys for OpenTelemetry senders. [Guide](docs/guides/users-and-access.md) |
 | **Linux agent** | One static Go binary (about 9 MB), reads `/proc` and `/sys` directly, runs as an unprivileged systemd service, buffers during outages. `.deb`, `.rpm` and tarball for amd64 and arm64. |
 | **Operations** | Health and readiness endpoints, backup and restore scripts, data retention settings, degraded-mode UI when a database is down. |
+
+## How Hostlight compares
+
+Hostlight is young and does less than the tools below. It is for teams that
+want metrics, logs and alerts for a small fleet of Linux servers from one small
+install, without assembling a stack. Pick another tool if you need
+tracing today, very large scale, or a big ecosystem of integrations.
+
+| | Hostlight | Grafana + Prometheus (+ Loki) | SigNoz | Netdata |
+|---|---|---|---|---|
+| **What you run** | One server plus ClickHouse and PostgreSQL, one Compose file | Prometheus, an exporter per host, Grafana, Alertmanager; Loki and a log shipper for logs | SigNoz, its OpenTelemetry Collector, ClickHouse, ClickHouse Keeper and PostgreSQL | An agent on every host, optionally a parent node to collect from the others |
+| **Host metrics** | Yes, every 15 s | Yes (node_exporter) | Yes (OpenTelemetry host metrics) | Yes, every second, with a very wide set of collectors |
+| **Logs** | Files and journald, search, live tail | With Loki | Yes | systemd journal explorer |
+| **Traces** | Not yet ([roadmap](#roadmap)) | With Tempo | Yes | No |
+| **Alerting** | Built in: email, Slack, Teams, webhooks | Alertmanager or Grafana alerting | Built in | Built in, with many health checks preconfigured |
+| **Users and roles** | Built in: admin and viewer, audit log | Grafana users and teams | Built in, with Google sign-in | Through Netdata Cloud |
+| **Data in** | OpenTelemetry (OTLP) | Prometheus scraping; OTLP supported | OpenTelemetry (OTLP) | Its own collectors and streaming; exporters to other systems |
+| **License** | Apache-2.0, no paid edition | Prometheus Apache-2.0; Grafana and Loki AGPL-3.0 | MIT core, enterprise features under a separate license | Agent GPL-3.0; dashboard UI under a proprietary license (NCUL1) |
+| **Sizing** | Whole stack designed for 2 vCPU / 4 GB (not benchmarked yet) | Scales from one box to very large clusters | Docs ask for at least 4 GB of memory for Docker | Light agent on each host |
+| **Maturity** | First release (v0.1.0) | Very mature, huge ecosystem | Mature, actively developed | Very mature |
+
+Compiled on 2026-12-08 from each project's own documentation and license files.
+If something here is wrong or out of date, please
+[open an issue](https://github.com/Somama12/hostlight/issues/new/choose).
 
 ## Screenshots
 

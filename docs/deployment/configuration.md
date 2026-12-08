@@ -68,6 +68,8 @@ Compose override file if you need them.
 | `Ingestion:*` | see below | Limits on every OTLP request |
 | `Startup:DatabaseWaitSeconds` | `120` | How long the server waits for the databases on start |
 | `Startup:MigrateOnStart` | `true` | Apply database migrations on start |
+| `Demo:Enabled` | `false` | Public demo instance: the sign-in page gets an **Explore the demo** button that signs visitors in as a shared, read-only viewer without a password, and they see a banner saying it is a demo. Only for a server with nothing private on it: every visitor sees all hosts, logs and alerts. |
+| `Demo:UserName`, `Demo:DisplayName` | `demo`, `Demo visitor` | The shared viewer account. It is created on the first visit with a random password nobody knows; if an account with this name exists and is not a viewer, demo sign-in is refused. |
 
 Ingestion limits (`Ingestion:` prefix): `MaxRequestBytes` 8 MiB as sent,
 `MaxDecompressedBytes` 32 MiB, `MaxPointsPerRequest` 200,000,

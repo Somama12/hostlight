@@ -106,7 +106,8 @@ function Test-PortBusy([int]$port) {
 
 function Get-Compose {
     New-Item -ItemType Directory -Force -Path $Dir | Out-Null
-    $local = if ($PSScriptRoot) { Join-Path $PSScriptRoot '..\deploy\try\compose.yaml' } else { $null }
+    # A clone's own copy when run as a file (or HOSTLIGHT_TRY_COMPOSE in tests), else the one on GitHub.
+    $local = if ($env:HOSTLIGHT_TRY_COMPOSE) { $env:HOSTLIGHT_TRY_COMPOSE } elseif ($PSScriptRoot) { Join-Path $PSScriptRoot '..\deploy\try\compose.yaml' } else { $null }
     if ($local -and (Test-Path $local)) {
         Copy-Item $local $ComposeFile -Force
     } else {
@@ -140,6 +141,9 @@ function Initialize-Env {
         }
     }
     Set-EnvValue HOSTLIGHT_PORT "$port"
+    # ClickHouse asks for 262144 open files; some Docker setups allow fewer.
+    $nofile = "$(& docker run --rm alpine:3.22 sh -c 'ulimit -Hn' 2>$null)".Trim()
+    if ($nofile -match '^[0-9]+$' -and [long]$nofile -lt 262144) { Set-EnvValue HOSTLIGHT_CLICKHOUSE_NOFILE $nofile }
 }
 
 function Open-Url([string]$url) {

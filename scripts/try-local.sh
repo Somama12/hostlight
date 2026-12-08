@@ -123,6 +123,12 @@ make_env() {
         fi
     fi
     env_set HOSTLIGHT_PORT "${port}"
+    # ClickHouse asks for 262144 open files; some Docker setups (rootless, nested) allow fewer.
+    local nofile
+    nofile="$(docker run --rm alpine:3.22 sh -c 'ulimit -Hn' 2>/dev/null || true)"
+    if [[ "${nofile}" =~ ^[0-9]+$ ]] && (( nofile < 262144 )); then
+        env_set HOSTLIGHT_CLICKHOUSE_NOFILE "${nofile}"
+    fi
 }
 
 open_browser() {

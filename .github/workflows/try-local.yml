@@ -1,0 +1,73 @@
+name: Try locally
+
+# The "try Hostlight in one command" paths from the README, run the way a visitor
+# runs them, against the published release (server image from ghcr.io, agent from
+# the GitHub release): scripts/try-local.sh, scripts/try-local.ps1 (PowerShell 7
+# on Linux) and the GitHub Codespaces configuration (.devcontainer/try), built with
+# the Dev Containers CLI. Each one: setup code printed, administrator created with
+# it, demo host online, sample logs searchable, re-run, stop/start, remove.
+#
+# Not covered: Docker Desktop itself on macOS and Windows (GitHub's macOS runners
+# have no Docker, and its Windows runners run Windows containers only).
+on:
+  pull_request:
+    paths:
+      - scripts/try-local.sh
+      - scripts/try-local.ps1
+      - scripts/test-try-local.sh
+      - deploy/try/**
+      - .devcontainer/try/**
+      - .github/workflows/try-local.yml
+  push:
+    branches: [main]
+    paths:
+      - scripts/try-local.sh
+      - scripts/try-local.ps1
+      - scripts/test-try-local.sh
+      - deploy/try/**
+      - .devcontainer/try/**
+      - .github/workflows/try-local.yml
+  schedule:
+    - cron: "17 5 * * 1" # weekly: the release downloads still work
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  script:
+    name: Try locally (${{ matrix.shell }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shell: [bash, pwsh]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Run and check
+        run: scripts/test-try-local.sh ${{ matrix.shell == 'pwsh' && '--pwsh' || '' }}
+      - name: Logs on failure
+        if: failure()
+        run: docker ps -a; for c in $(docker ps -aq); do docker logs --tail 80 "$c"; done
+
+  codespaces:
+    name: Try in Codespaces (dev container)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Build and start the dev container
+        run: |
+          npm install -g @devcontainers/cli@0
+          devcontainer up --workspace-folder . --config .devcontainer/try/devcontainer.json
+      - name: Run and check inside it
+        run: |
+          devcontainer exec --workspace-folder . --config .devcontainer/try/devcontainer.json bash -c '
+            set -e
+            for i in $(seq 1 30); do docker info >/dev/null 2>&1 && break; sleep 2; done
+            command -v jq >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq jq; }
+            scripts/test-try-local.sh'
