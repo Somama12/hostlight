@@ -169,8 +169,11 @@ cmd_start() {
     code="$(env_get HOSTLIGHT_SETUP_CODE)"
 
     info "Starting Hostlight, ClickHouse and PostgreSQL (the first run downloads about 1 GB of images)"
-    dc up -d --wait --wait-timeout 300 server demo-logs \
-        || die "the stack did not become healthy. Look at: docker compose --project-directory ${DIR} logs server"
+    if ! dc up -d --wait --wait-timeout 300 server demo-logs; then
+        echo "--- last lines of the server log ---" >&2
+        dc logs --no-log-prefix --tail 40 server >&2 || true
+        die "the stack did not become healthy. More: docker compose --project-directory ${DIR} logs server clickhouse postgres"
+    fi
     ok "dashboard ready on http://127.0.0.1:${port}"
 
     if [[ -z "$(dc ps -a -q agent 2>/dev/null)" ]]; then

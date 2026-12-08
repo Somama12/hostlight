@@ -171,7 +171,11 @@ function Start-Hostlight {
 
     Info 'Starting Hostlight, ClickHouse and PostgreSQL (the first run downloads about 1 GB of images)'
     Dc up -d --wait --wait-timeout 300 server demo-logs
-    if ($LASTEXITCODE -ne 0) { Fail "the stack did not become healthy. Look at: docker compose --project-directory `"$Dir`" logs server" }
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host '--- last lines of the server log ---'
+        Dc logs --no-log-prefix --tail 40 server
+        Fail "the stack did not become healthy. More: docker compose --project-directory `"$Dir`" logs server clickhouse postgres"
+    }
     Ok "dashboard ready on http://127.0.0.1:$port"
 
     if (-not (Dc ps -a -q agent 2>$null)) {
