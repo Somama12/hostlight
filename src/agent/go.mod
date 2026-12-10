@@ -2,7 +2,7 @@ module github.com/somama12/hostlight/src/agent
 
 go 1.26.0
 
-toolchain go1.26.11
+toolchain go1.26.12
 
 require (
 	go.opentelemetry.io/proto/otlp v1.11.1
