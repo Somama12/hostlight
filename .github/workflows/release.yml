@@ -172,11 +172,11 @@ jobs:
             remove_docker: true
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           name: release-${{ needs.build.outputs.version }}
           path: dist
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         if: env.DRY_RUN == 'true'
         with:
           name: server-image
@@ -207,7 +207,7 @@ jobs:
       contents: write # create the tag (release runs from main) and the draft release
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           name: release-${{ needs.build.outputs.version }}
           path: dist
