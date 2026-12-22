@@ -22,8 +22,9 @@ The password is read from standard input so it stays out of your shell history.
 - Forgotten password or locked account: an admin runs
   `users reset-password <name>` (reads the new password from standard input; ends
   that user's sessions and clears the lockout).
-- An admin cannot delete themselves or the last administrator. To change a
-  role in v0.1, delete the user and add them again.
+- Under **Administration > Users**, choose **Change role** next to another user and confirm.
+  They keep their account and audit history and must sign in again. The audit log records the new role.
+  Admins cannot demote or delete themselves or the last administrator. The public demo account stays a viewer when demo mode is enabled.
 
 ## Roles
 

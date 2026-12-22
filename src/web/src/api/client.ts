@@ -123,6 +123,9 @@ export const api = {
   createUser(body: { user_name: string; display_name?: string; password: string; role: Role }) {
     return request<User>('/api/v1/users', { method: 'POST', body });
   },
+  changeRole(id: string, role: Role) {
+    return request<void>(`/api/v1/users/${encodeURIComponent(id)}/role`, { method: 'PUT', body: { role } });
+  },
   deleteUser(id: string) {
     return request<void>(`/api/v1/users/${encodeURIComponent(id)}`, { method: 'DELETE' });
   },

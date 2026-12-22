@@ -14,6 +14,7 @@ public sealed record SetupRequest(string? SetupCode, string? UserName, string? D
 public sealed record LoginRequest(string? UserName, string? Password);
 public sealed record ChangePasswordRequest(string? CurrentPassword, string? NewPassword);
 public sealed record CreateUserRequest(string? UserName, string? DisplayName, string? Password, string? Role);
+public sealed record ChangeRoleRequest(string? Role);
 public sealed record UserListResponse(IReadOnlyList<UserView> Users);
 
 /// <summary>
@@ -41,6 +42,7 @@ public static class IdentityEndpoints
             .AddEndpointFilter(RequireClientHeader).AddEndpointFilter(MapUnavailable);
         users.MapGet("", async (UserService svc, CancellationToken ct) => Results.Ok(new UserListResponse(await svc.ListAsync(ct).ConfigureAwait(false))));
         users.MapPost("", CreateUserAsync);
+        users.MapPut("/{id:guid}/role", ChangeRoleAsync);
         users.MapDelete("/{id:guid}", DeleteUserAsync);
         return app;
     }
@@ -181,6 +183,25 @@ public static class IdentityEndpoints
 
     public static AuditEntry UserCreated(UserView u) =>
         new(AuditActions.UserCreated, "user", u.Id.ToString(), u.UserName, new Dictionary<string, string> { ["role"] = u.Role });
+
+    private static async Task<IResult> ChangeRoleAsync(HttpContext http, Guid id, ChangeRoleRequest req, UserService svc, IAuditLog audit, CancellationToken ct)
+    {
+        var who = SessionAuthenticationHandler.FromPrincipal(http.User)!;
+        var result = await svc.ChangeRoleAsync(id, who.UserId, req.Role, ct).ConfigureAwait(false);
+        if (result is UserChangeResult.Success changed)
+        {
+            await audit.RecordAsync(new AuditEntry(AuditActions.UserRoleChanged, "user", id.ToString(), changed.User.UserName,
+                new Dictionary<string, string> { ["role"] = changed.User.Role })).ConfigureAwait(false);
+        }
+        return result switch
+        {
+            UserChangeResult.Success or UserChangeResult.Unchanged => Results.NoContent(),
+            UserChangeResult.Invalid i => Invalid(i.Detail),
+            UserChangeResult.Conflict c => Results.Problem(statusCode: StatusCodes.Status409Conflict, title: "Cannot change role", detail: c.Detail),
+            UserChangeResult.NotFound => Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "User not found"),
+            _ => throw new InvalidOperationException("Unexpected result."),
+        };
+    }
 
     private static async Task<IResult> DeleteUserAsync(HttpContext http, Guid id, UserService svc, IAuditLog audit, CancellationToken ct)
     {

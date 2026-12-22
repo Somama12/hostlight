@@ -62,6 +62,7 @@ export function UsersPage() {
                     <span className={`badge ${u.role === 'admin' ? 'badge-ok' : 'badge-muted'}`} title={ROLE_TEXT[u.role]?.hint}>
                       {ROLE_TEXT[u.role]?.label ?? u.role}
                     </span>
+                    {me?.role === 'admin' && me.id !== u.id && <ChangeRole id={u.id} name={u.user_name} role={u.role} />}
                   </td>
                   <td className="right num hide-sm">{formatAgo(u.created_at)}</td>
                   <td className="right num">{u.last_login_at ? formatAgo(u.last_login_at) : <span className="muted">Never</span>}</td>
@@ -73,6 +74,30 @@ export function UsersPage() {
         </div>
       )}
     </>
+  );
+}
+
+function ChangeRole({ id, name, role }: { id: string; name: string; role: Role }) {
+  const queryClient = useQueryClient();
+  const next = role === 'admin' ? 'viewer' : 'admin';
+  const [confirming, setConfirming] = useState(false);
+  const mutation = useMutation({
+    mutationFn: () => api.changeRole(id, next),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['users'] });
+      setConfirming(false);
+    },
+  });
+  if (!confirming) {
+    return <button type="button" className="button" onClick={() => setConfirming(true)} aria-label={`Change role for ${name}`}>Change role</button>;
+  }
+  return (
+    <div>
+      <p>Make {name} {next === 'admin' ? 'an admin' : 'a viewer'} and end their sessions?</p>
+      <button type="button" className="button" disabled={mutation.isPending} onClick={() => mutation.mutate()}>Confirm role change</button>
+      <button type="button" className="button" disabled={mutation.isPending} onClick={() => { mutation.reset(); setConfirming(false); }}>Cancel</button>
+      {mutation.isError && <ErrorCallout error={mutation.error} title="Could not change role" />}
+    </div>
   );
 }
 
