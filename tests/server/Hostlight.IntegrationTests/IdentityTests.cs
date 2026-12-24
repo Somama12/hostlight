@@ -331,6 +331,46 @@ public sealed class IdentityTests(Databases db) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Changing_a_role_ends_sessions_and_preserves_the_account_and_audit_history()
+    {
+        using var admin = await _app.CreateSignedInClientAsync(Roles.Admin);
+        var name = await _app.CreateUserAsync(Roles.Viewer);
+        using var target = _app.CreateClient();
+        using var other = _app.CreateClient();
+        (await HostlightApp.LoginAsync(target, name, P)).EnsureSuccessStatusCode();
+        (await HostlightApp.LoginAsync(other, name, P)).EnsureSuccessStatusCode();
+        var id = (await SessionAsync(target)).GetProperty("user").GetProperty("id").GetGuid();
+        var adminId = (await SessionAsync(admin)).GetProperty("user").GetProperty("id").GetGuid();
+
+        static async Task<HttpStatusCode> SetRole(HttpClient client, Guid id, string role)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Put, $"/api/v1/users/{id}/role") { Content = JsonContent.Create(new { role }) };
+            request.Headers.Add(IdentityEndpoints.ClientHeader, "test");
+            using var response = await client.SendAsync(request, Ct);
+            return response.StatusCode;
+        }
+
+        Assert.Equal(HttpStatusCode.Forbidden, await SetRole(target, id, Roles.Admin));
+        Assert.Equal(HttpStatusCode.BadRequest, await SetRole(admin, id, "unknown"));
+        Assert.Equal(HttpStatusCode.NotFound, await SetRole(admin, Guid.NewGuid(), Roles.Viewer));
+        Assert.Equal(HttpStatusCode.Conflict, await SetRole(admin, adminId, Roles.Viewer));
+        Assert.Equal(HttpStatusCode.NoContent, await SetRole(admin, id, Roles.Admin));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await target.GetAsync("/api/v1/users", Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await other.GetAsync("/api/v1/hosts", Ct)).StatusCode);
+        (await HostlightApp.LoginAsync(target, name, P)).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.NoContent, await SetRole(admin, id, Roles.Admin));
+        Assert.Equal(HttpStatusCode.OK, (await target.GetAsync("/api/v1/users", Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, await SetRole(admin, id, Roles.Viewer));
+        (await HostlightApp.LoginAsync(target, name, P)).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.Forbidden, (await target.GetAsync("/api/v1/users", Ct)).StatusCode);
+
+        using var log = await admin.GetAsync("/api/v1/audit-events?action=user.role_changed", Ct);
+        var entries = (await JsonAsync(log)).GetProperty("events").EnumerateArray()
+            .Where(e => e.GetProperty("target_id").GetString() == id.ToString()).ToList();
+        Assert.Equal(new[] { Roles.Viewer, Roles.Admin }, entries.Select(e => e.GetProperty("details").GetProperty("role").GetString()));
+    }
+
+    [Fact]
     public async Task Changing_the_password_keeps_this_session_and_ends_the_others()
     {
         var name = await _app.CreateUserAsync(Roles.Viewer);

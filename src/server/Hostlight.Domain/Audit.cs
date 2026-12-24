@@ -31,6 +31,7 @@ public static class AuditActions
     public const string SignInLocked = "auth.sign_in_locked";
     public const string SignedOut = "auth.sign_out";
     public const string PasswordChanged = "auth.password_changed";
+    public const string UserRoleChanged = "user.role_changed";
     public const string UserCreated = "user.created";
     public const string UserDeleted = "user.deleted";
     public const string PasswordReset = "user.password_reset";

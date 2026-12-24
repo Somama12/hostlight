@@ -234,6 +234,28 @@ describe('roles', () => {
     expect(screen.queryByRole('link', { name: 'Users' })).not.toBeInTheDocument();
   });
 
+  it('confirms a role change for another user and refreshes the list', async () => {
+    let role = viewer.role;
+    const calls = mockApi({
+      'GET /api/v1/auth/session': session({ user: admin }),
+      'GET /api/v1/users': () => jsonResponse({ users: [users[0], { ...users[1], role }] }),
+      'PUT /api/v1/users/u2/role': (init) => {
+        role = JSON.parse(String(init!.body)).role;
+        return new Response(null, { status: 204 });
+      },
+    });
+    renderAt('/users');
+    const change = await screen.findByRole('button', { name: 'Change role for vic' });
+    expect(screen.queryByRole('button', { name: 'Change role for ada' })).not.toBeInTheDocument();
+    const user = userEvent.setup();
+    await user.click(change);
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(calls.some((c) => c.method === 'PUT')).toBe(false);
+    await user.click(screen.getByRole('button', { name: 'Change role for vic' }));
+    await user.click(screen.getByRole('button', { name: 'Confirm role change' }));
+    await waitFor(() => expect(screen.getByRole('row', { name: /vic/i })).toHaveTextContent('Admin'));
+  });
+
   it('lets admins list, add and delete users', async () => {
     const calls = mockApi({
       'GET /api/v1/auth/session': session({ user: admin }),

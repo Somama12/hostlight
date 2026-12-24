@@ -27,6 +27,7 @@ const ACTION_TEXT: Record<string, string> = {
   'auth.sign_in_locked': 'Sign-in refused (account locked)',
   'auth.sign_out': 'Signed out',
   'auth.password_changed': 'Changed their password',
+  'user.role_changed': 'Changed role for',
   'user.created': 'Created user',
   'user.deleted': 'Deleted user',
   'user.password_reset': 'Reset password of',

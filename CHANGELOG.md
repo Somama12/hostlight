@@ -9,6 +9,9 @@ versions may contain breaking changes; they are listed under **Changed**.
 
 ### Added
 
+- Administrators can change another user’s role under **Administration > Users**.
+  This ends their sessions and records the change in the audit log.
+
 - **Try it locally in one command**: `scripts/try-local.sh` (macOS, Linux) and
   `scripts/try-local.ps1` (Windows) start the released server with Docker,
   plus a demo agent and sample logs, and open the setup page with the setup

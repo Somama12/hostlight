@@ -38,6 +38,7 @@ public abstract record UserChangeResult
     public sealed record Invalid(string Detail) : UserChangeResult;
     public sealed record Conflict(string Detail) : UserChangeResult;
     public sealed record NotFound : UserChangeResult;
+    public sealed record Unchanged : UserChangeResult;
 }
 
 public abstract record DemoSignInResult
@@ -55,7 +56,7 @@ public sealed class IdentityUnavailableException(string message, Exception inner
 /// All lookups are scoped to the default tenant (ADR-008).
 /// </summary>
 public sealed partial class UserService(HostlightDbContext db, TimeProvider time, IOptions<AuthOptions> options, SetupCode setupCode,
-    ILogger<UserService> logger)
+    ILogger<UserService> logger, IOptions<DemoOptions> demo)
 {
     /// <summary>Sessions are touched at most this often, so polling dashboards do not write on every request.</summary>
     public static readonly TimeSpan TouchInterval = TimeSpan.FromMinutes(1);
@@ -282,9 +283,55 @@ public sealed partial class UserService(HostlightDbContext db, TimeProvider time
         return new UserChangeResult.Success(ToView(user));
     }
 
+    /// <summary>Changes another user's role and revokes their sessions in the same transaction.</summary>
+    public Task<UserChangeResult> ChangeRoleAsync(Guid id, Guid actingUserId, string? role, CancellationToken ct = default)
+    {
+        if (!Roles.IsValid(role))
+        {
+            return Task.FromResult<UserChangeResult>(new UserChangeResult.Invalid($"Role must be one of: {string.Join(", ", Roles.All)}."));
+        }
+        return EditMembershipAsync(async () =>
+        {
+            var user = await db.Users.SingleOrDefaultAsync(u => u.TenantId == Tenants.Default && u.Id == id, ct).ConfigureAwait(false);
+            if (user is null) return new UserChangeResult.NotFound();
+            if (user.Role == role) return new UserChangeResult.Unchanged();
+            if (id == actingUserId) return new UserChangeResult.Conflict("You cannot demote yourself.");
+            if (demo.Value.Enabled && user.UserName == NormalizeUserName(demo.Value.UserName))
+            {
+                return new UserChangeResult.Conflict("The public demo account must remain a viewer.");
+            }
+            if (await IsLastAdminAsync(user, ct).ConfigureAwait(false))
+            {
+                return new UserChangeResult.Conflict("You cannot demote the last administrator.");
+            }
+            user.Role = role!;
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            var now = time.GetUtcNow();
+            await db.UserSessions.Where(s => s.UserId == id && s.RevokedAt == null)
+                .ExecuteUpdateAsync(x => x.SetProperty(s => s.RevokedAt, now), ct).ConfigureAwait(false);
+            return new UserChangeResult.Success(ToView(user));
+        }, ct);
+    }
+
+    private async Task<bool> IsLastAdminAsync(User user, CancellationToken ct) =>
+        user.Role == Roles.Admin && !await db.Users.AnyAsync(u => u.TenantId == Tenants.Default
+            && u.Id != user.Id && u.Role == Roles.Admin, ct).ConfigureAwait(false);
+
+    // Role changes and deletions must observe each other's admin count.
+    private Task<UserChangeResult> EditMembershipAsync(Func<Task<UserChangeResult>> edit, CancellationToken ct) =>
+        Guard(() => db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            db.ChangeTracker.Clear();
+            await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+            await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock({SetupLockKey})", ct).ConfigureAwait(false);
+            var result = await edit().ConfigureAwait(false);
+            await tx.CommitAsync(ct).ConfigureAwait(false);
+            return result;
+        }));
+
     /// <summary>Deletes a user and their sessions. Refuses to delete yourself or the last administrator.</summary>
     public async Task<UserChangeResult> DeleteUserAsync(Guid id, Guid actingUserId, CancellationToken ct = default) =>
-        await Guard(async () =>
+        await EditMembershipAsync(async () =>
         {
             if (id == actingUserId)
             {
@@ -295,8 +342,7 @@ public sealed partial class UserService(HostlightDbContext db, TimeProvider time
             {
                 return new UserChangeResult.NotFound();
             }
-            if (user.Role == Roles.Admin
-                && await db.Users.CountAsync(u => u.TenantId == Tenants.Default && u.Role == Roles.Admin, ct).ConfigureAwait(false) <= 1)
+            if (await IsLastAdminAsync(user, ct).ConfigureAwait(false))
             {
                 return new UserChangeResult.Invalid("You cannot delete the last administrator.");
             }
@@ -304,7 +350,7 @@ public sealed partial class UserService(HostlightDbContext db, TimeProvider time
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
             logger.LogInformation("User {UserName} deleted", user.UserName);
             return new UserChangeResult.Success(ToView(user));
-        }).ConfigureAwait(false);
+        }, ct).ConfigureAwait(false);
 
     /// <summary>Changes the signed-in user's password after checking the current one; ends their other sessions.</summary>
     public async Task<UserChangeResult> ChangePasswordAsync(SessionUser who, string? currentPassword, string? newPassword, CancellationToken ct = default)
